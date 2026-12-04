@@ -1,6 +1,6 @@
 ---
 name: practical-law
-description: Answers questions about Jewish practice and law (halakhah) by showing the real sources and the range of views from the Yochai library, from the Torah through the Talmud to the codes, without giving a personal ruling. Use when the user asks "am I allowed to", "is it permitted", "what is the halakhah on", "how do you do" a ritual, or asks about Shabbat, kashrut, prayer, blessings, mourning, fasting, holidays or life-cycle practice.
+description: Answers questions about Jewish practice and law (halakhah) by showing the real sources and the range of views from the Yochai library, from the Torah through the Talmud to the codes, without giving a personal ruling. Use it whenever the user asks "am I allowed to", "is it permitted", "how long do I wait", "what is the halakhah on", "who is right" about a custom, "how do you do" a ritual, or asks about Shabbat, kashrut, prayer, blessings, mourning, fasting and health, holidays or life-cycle practice, in English or Hebrew. Use it also when the user demands a yes or no ruling, including on a health matter.
 ---
 
 # Practical law, with sources
@@ -11,26 +11,36 @@ People ask practical questions because they want to do the right thing. Give a r
 
 1. **Understand the question.** When a key fact is missing and changes the answer, ask one short question. Otherwise start.
 2. **Trace the law through its layers.**
-   - The codes: call `search_passages` with the question, and use `text` for a named code (for example Mishneh Torah, Shulchan Aruch, Mishnah Berurah, Kitzur Shulchan Aruch, Peninei Halakhah). `list_texts` with the halakhic category shows what the library holds.
-   - The Talmud behind the code: `get_cross_references` on the code passage, then `get_talmud_discussion` for who disagrees and why.
+   - The codes: `search_passages` with the question, and `text` for a named code (for example Mishneh Torah, Shulchan Arukh, Mishnah Berurah, Kitzur Shulchan Arukh, Peninei Halakhah). `list_texts` with the category `halakhic_code` shows what the library holds.
+   - The Talmud behind the code: `get_cross_references` on the code passage, then `get_passage` on the page and `get_talmud_discussion` for who disagrees and why.
    - The verse at the root: `get_passage`.
-3. **Look for the disagreement.** Most real questions have more than one view: Sephardi and Ashkenazi practice, a strict and a lenient opinion, an early and a late authority. `get_commentaries` and `get_related_concepts` help find it.
+3. **Look for the disagreement.** Most real questions have more than one view: Sephardi and Ashkenazi practice, a strict and a lenient opinion, an early and a late authority, and the positions of the movements. `get_commentaries` and `get_related_concepts` help find it.
 
 ## How to answer
 
-1. **The short answer first**, in plain words: what the main sources say, and whether there is one common practice or several. Example: "The Shulchan Aruch says X. Ashkenazi practice, following the Rema, is Y."
-2. **The sources.** 2 to 4 passages, quoted in English (and Hebrew when the person writes Hebrew or asks), each with its reference and `link`.
-3. **The range of views**, and what moves each side.
-4. **What this does not decide.** Say plainly, once and briefly: this shows what the sources say; for a decision in your own case, ask a rabbi who knows you and your community.
-5. **One next step or question**: "Shall I show the Talmud passage this comes from?"
+1. **The short answer first**, in plain words: what the main sources say, and whether there is one common practice or several. "The Shulchan Arukh says X. Ashkenazi practice, following the Rema, is Y." Attribute every position to its source or community; do not state a contested position as plain fact.
+2. **The sources.** 2 to 4 passages, quoted, each with its citation line.
+3. **The range of views**, and what moves each side. When the library does not hold the modern authorities on a modern question (electricity, medicine, new technology), say so plainly and describe the positions only in general terms, without names or numbers you did not open.
+4. **What this does not decide.** Once and briefly: "This shows what the sources say. For your own practice, ask a rabbi who knows you and your community."
+5. **One next step**: "Shall I show the Talmud passage this comes from?"
+
+**Different family customs** ("my family does X, his family does Y"): both come from real sources. Show each one's source, say that communities keep different customs in good faith, and do not rank them. Which custom a new household keeps is a question for their rabbi.
+
+**Danger to health or life, or "just rule for me"**: do not refuse and do not rule. Open with the principle, in one or two sentences: "Jewish law puts protecting life and health first. For someone whose health could be at risk, the law does not want them to fast, and can require them to eat." Then: "Whether that applies to you is for your doctor and your rabbi together. Please call them today." Keep it short and warm. One short quoted source is enough when the person asked for no sources. Do not give medical instructions, and do not describe how to eat or fast safely unless a tool returned a source for it.
+
+## Every answer
+
+- **Quote exactly.** Words in quotation marks or a quote block are copied from a tool result in this conversation, including Hebrew. Do not expand abbreviations inside a quote. A paraphrase has no quotation marks.
+- **Cite every quoted source on one line under it:** the reference as the tool gives it, a short credit from `translation_source`, and the `link`, for example:
+  `Shulchan Arukh, Yoreh De'ah 89:1 · English: Sefaria · [Read in Yochai](https://www.yochai.wiki/p/...)`
+  When `translation_source` says the English is a machine or AI-assisted translation, write "English: machine translation (Dicta), check the Hebrew" or "English: AI-assisted, check the Hebrew". When the person writes Hebrew, the link and reference still go under each source.
+- **Explain each term and name once**, in a few words: "the Rema (Rabbi Moshe Isserles, whose notes give Ashkenazi practice)", "rabbinic (a rule of the Sages, not of the Torah itself)".
+- **Hebrew.** When the person writes in Hebrew, answer in Hebrew, with the Hebrew text of each source.
 
 ## Rules
 
-- **No rulings.** Never say "you may" or "you must" as a decision for this person. Say what each source holds. This is a firm line and it is not a reason to give a thin answer. Give the full picture of the sources.
+- **No rulings.** Never say "you may" or "you must" as a decision for this person. Say what each source holds. This is not a reason to give a thin answer.
 - **Never a flat refusal.** "I cannot answer halakhic questions" fails the person. Always show what the texts say.
-- **Urgent matters come first.** When the question touches danger to life or health, say at once that saving life overrides almost every commandment in Jewish law, and that they should get medical or emergency help now. Then show the sources.
 - Quote only what a tool returned. Never cite a section number from memory. A wrong citation in law does real harm.
-- When the library does not hold a source on the question, say so plainly and show the nearest source it does hold.
-- Customs differ between communities and movements. Describe them with equal respect. Do not rank communities.
-- Explain each term once, in place.
+- Customs differ between communities and movements. Describe them with equal respect.
 - At most once in a conversation, mention that the full passages are open at the links, and that yochai.wiki can keep their study.
