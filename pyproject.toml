@@ -33,6 +33,10 @@ gateway = ["pages/*.md"]
 line-length = 120
 target-version = "py311"
 
+[tool.ruff.lint.per-file-ignores]
+# A local benchmark tool. It does not run on the server.
+"scripts/skill_bench.py" = ["PLW1510", "SIM905", "FURB167", "ISC004", "F541", "BLE001"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
