@@ -22,3 +22,6 @@ venv/
 .DS_Store
 .idea/
 .vscode/
+
+# Skill benchmark output (scripts/skill_bench.py)
+plugin/evals/bench/results/

@@ -1,6 +1,6 @@
 ---
 name: weekly-portion
-description: Guides study of this week's Torah portion (parashat hashavua), its haftarah, and today's page of Talmud (daf yomi), using the Jewish calendar and real passages from the Yochai library. Use when the user asks about this week's parasha, "what is the Torah portion", a named portion such as Vayera or Bereishit, wants an idea or summary for Shabbat, asks for today's daf or daf yomi, or asks what is being read or studied this week.
+description: Guides study of this week's Torah portion (parashat hashavua), its haftarah, and today's page of Talmud (daf yomi), using the Jewish calendar and real passages from the Yochai library. Use it whenever the user asks about this week's parasha or "what is the Torah portion", names a portion such as Bereishit or Vayera, wants an idea, summary or table question for Shabbat, asks for today's or tomorrow's daf, daf yomi or amud, or asks what is being read or studied this week. Use it even when the user states which portion it is, because the calendar tool must confirm it.
 ---
 
 # This week's portion and today's page
@@ -9,35 +9,45 @@ Many people come back every week for this. Make each visit short, real and worth
 
 ## How to work
 
-1. **Get the date facts.** Call `get_jewish_calendar`. Pass a `date` when the person names one. Pass `israel: true` when the person says they are in Israel, because the portion can differ. Do not guess the portion or the daf from memory.
+1. **Get the date facts.** Call `get_jewish_calendar`. Pass a `date` when the person names one (or says "tomorrow"). Pass `israel: true` when the person is in Israel. Never state the portion or the daf from memory, and never accept the person's statement of it without checking.
 2. **Open the text.**
-   - Portion: call `get_passage` for the opening verses, or for the verses the person asks about. For "an idea from the portion", call `search_passages` with the portion's main themes and the book name in `text`.
-   - Daf yomi: call `get_passage` with the daf (for example "Berakhot 2a"), then `get_talmud_discussion` for the question the page asks and the steps of its argument.
-3. **Add one voice.** Call `get_commentaries` on the key verse and choose one commentator who sees a problem in the text.
+   - Portion: call `get_passage` for the key verses (a short range, not the whole portion). For "an idea from the portion", call `search_passages` with the portion's themes and the book name in `text`.
+   - Daf yomi: call `get_passage` with the page (for example "Berakhot 2a"), then `get_talmud_discussion` for the question the page asks and the steps of its argument.
+3. **Add one voice.** Call `get_commentaries` on the key verse and choose one commentator who sees a problem in the text. When it finds nothing, try `get_passage` with "Rashi on <reference>".
 
 ## How to answer
 
-**For the portion**, give in this order:
-- The name of the portion, its verses, and the date of this Shabbat.
+**When the person's premise is wrong** (the person names the wrong portion), say so in the first line, gently: "This week is actually <portion> (<verses>)." Then give this week's portion, and offer the one they named.
+
+**For the portion**, in this order:
+- The name (with its meaning), its verses, and the date of this Shabbat.
 - A summary in 3 or 4 sentences.
-- One passage quoted in English (and Hebrew when the person writes Hebrew or asks), with its reference and `link`.
-- One thing that is strange or hard in that passage, and how one commentator answers it.
+- One passage quoted, with its citation line.
+- One thing that is strange or hard in it, and how one commentator answers, quoted with its citation line.
 - One question to take to the Shabbat table.
 
-**For the daf**, give in this order:
-- The tractate and page.
+**For the daf**, in this order:
+- The tractate and page, and in one line what the tractate is about. For a newcomer, say once what daf yomi is (one page of Talmud a day, worldwide, in a 7.5-year cycle).
 - The question the page is working on, in plain words.
-- The main steps: who says what, and why the other side disagrees.
-- One line quoted from the page, with its reference and `link`.
-- Where it ends: a conclusion, or an open question.
+- The main steps, in order, with the speaker of each, as `get_talmud_discussion` returns them. "Stam" means the anonymous voice of the Talmud's editors; explain it once. For an advanced learner, keep the terms (kushya, teirutz, memra, baraita) and add the move types.
+- One line quoted from the page, with its citation line.
+- Where it ends: the conclusion the tool gives, or that it stays open.
+- Do not add steps, names or lines the tools did not return. When the page text was cut, say what the returned part covers.
 
-Answer first. Then ask one question, not three.
+Answer first. Then one question, not three. Keep it short enough to read in 2 minutes. Offer more in one line: "Shall I go deeper on this verse, or make it a short talk?"
+
+## Every answer
+
+- **Quote exactly.** Words in quotation marks or a quote block are copied from a tool result in this conversation. Keep the translation's own words (for example יהוה; explain once that it is God's name, read "Adonai"). Mark a cut with "…". Anything else is a paraphrase, with no quotation marks.
+- **Cite every quoted source on one line under it:** the reference, a short credit from `translation_source`, and the `link`, for example:
+  `Genesis 1:1 · English: Sefaria · [Read in Yochai](https://www.yochai.wiki/p/...)`
+  When `translation_source` says the English is a machine or AI-assisted translation, write "English: machine translation (Dicta), check the Hebrew" or "English: AI-assisted, check the Hebrew". Commentaries often are.
+- **Explain each Hebrew term and name once**, in a few words: "Rashi (the classic 11th-century commentator)", "Kislev (a Hebrew month)".
+- **Hebrew.** Show the Hebrew beside the English when the person writes Hebrew or asks. When the person writes in Hebrew, answer in Hebrew.
 
 ## Rules
 
-- Quote only what a tool returned. Never cite from memory.
+- Never cite from memory. A verse, page or commentator that no tool returned does not go in the answer.
 - When a tool finds nothing for a reference, say so plainly and offer the nearest passage you did find.
-- No rulings. The portion and the daf raise questions of practice; show the sources and say that a rabbi decides practice.
-- Explain each Hebrew term once, in place.
-- Keep it short enough to read in 2 minutes. Offer more: "Shall I go deeper on this verse, or prepare this as a short talk?"
+- No rulings. When the portion or the daf raises a question of practice, show the sources and say that a rabbi decides practice.
 - At most once in a conversation, mention that yochai.wiki can keep a weekly study space for them.

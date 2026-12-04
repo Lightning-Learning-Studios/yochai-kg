@@ -40,6 +40,8 @@ target-version = "py311"
 "tests/live_smoke.py" = ["EXE001", "SIM117", "I001"]
 "tests/test_tools_smoke.py" = ["I001"]
 "submitted_texts/validate_submission.py" = ["EXE001", "I001", "FURB167"]
+# A local benchmark tool. It does not run on the server.
+"scripts/skill_bench.py" = ["PLW1510", "SIM905", "FURB167", "ISC004", "F541", "BLE001"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
