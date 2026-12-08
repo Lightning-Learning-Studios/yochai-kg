@@ -102,10 +102,11 @@ async def get_commentaries_on(reference: str, limit: int | None = None):
 
 
 @mcp.tool()
-async def get_entities_in_passage(su_id: str, limit: int | None = None):
+async def get_entities_in_passage(su_id: str, limit: int | None = None, entity_types: list[str] | None = None):
     """People, places, themes, and concepts mentioned in a semantic unit
-    (su_id comes from search_corpus results)."""
-    return await tools.get_entities_in_passage(su_id, limit)
+    (su_id comes from search_corpus results). entity_types narrows or widens the
+    kinds returned; by default citations, language tokens and arguments are left out."""
+    return await tools.get_entities_in_passage(su_id, limit, entity_types)
 
 
 @mcp.tool()
@@ -116,18 +117,30 @@ async def list_texts(genre: str | None = None, limit: int | None = None):
 
 
 @mcp.tool()
-async def search_entities(query: str, entity_type: str | None = None, limit: int | None = None):
+async def search_entities(
+    query: str,
+    entity_type: str | None = None,
+    limit: int | None = None,
+    entity_types: list[str] | None = None,
+):
     """Search the extraction layer (people, places, themes, concepts, teachings,
-    tensions, questions, …) by name/description. Filter by entity_type. This layer is
-    machine-extracted — rich evidence, not adjudicated truth."""
-    return await tools.search_entities(query, entity_type, limit)
+    tensions, questions, …) by name/description. Filter by entity_type, or by a list
+    in entity_types; by default citations, language tokens and arguments are left out.
+    This layer is machine-extracted — rich evidence, not adjudicated truth."""
+    return await tools.search_entities(query, entity_type, limit, entity_types)
 
 
 @mcp.tool()
-async def get_related_entities(entity_id: str, rel_types: list[str] | None = None, limit: int | None = None):
+async def get_related_entities(
+    entity_id: str,
+    rel_types: list[str] | None = None,
+    limit: int | None = None,
+    entity_types: list[str] | None = None,
+):
     """Entity-to-entity relations found within texts: DEVELOPS, CONTRADICTS,
-    EXEMPLIFIES, APPLIES_TO, CONTEXTUALIZES, EQUIVALENT."""
-    return await tools.get_related_entities(entity_id, rel_types, limit)
+    EXEMPLIFIES, APPLIES_TO, CONTEXTUALIZES, EQUIVALENT. entity_types filters the
+    related entities; by default citations, language tokens and arguments are left out."""
+    return await tools.get_related_entities(entity_id, rel_types, limit, entity_types)
 
 
 @mcp.tool()

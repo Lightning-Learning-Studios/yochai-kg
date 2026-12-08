@@ -70,9 +70,9 @@ MCP_TRANSPORT=http PORT=8000 yochai-kg-gateway
 | `list_galaxies()` / `browse_constellation(id?)` | Navigate the thematic map |
 | `get_talmudic_structure(reference)` | Sugya + dialectical moves of a Talmud passage |
 | `get_corridors_for_text(slug)` / `get_corridor(id)` | Walk a built learning sequence |
-| `get_entities_in_passage(su_id)` | See who/what a passage mentions |
-| `search_entities(query, entity_type?)` | Search the 2.5M-node extraction layer |
-| `get_related_entities(entity_id, rel_types?)` | Entity-to-entity relations within texts |
+| `get_entities_in_passage(su_id, entity_types?)` | See who/what a passage mentions |
+| `search_entities(query, entity_type?, entity_types?)` | Search the 2.5M-node extraction layer |
+| `get_related_entities(entity_id, rel_types?, entity_types?)` | Entity-to-entity relations within texts |
 
 ## A first conversation
 

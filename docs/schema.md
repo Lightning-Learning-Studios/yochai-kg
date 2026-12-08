@@ -27,6 +27,9 @@ Text ──BELONGS_TO── TextUnit ──IN_UNIT── SemanticUnit ──(vec
   `search_corpus` searches.
 - **Extraction layer** — `Entity` nodes (people, places, themes, concepts, teachings,
   tensions, …) extracted from each passage. Surfaced by `get_entities_in_passage`.
+  The entity tools return the 11 ordinary types by default. `citation`, `language_token`
+  and `argument` nodes have an empty `name`, so the tools leave them out unless a caller
+  lists them in `entity_types`. Merged-away duplicates (`merged_into` set) are always skipped.
 - **Concept layer** — `CanonicalConcept`s: ~17,600 deduplicated ideas synthesized across
   the whole corpus, linked by typed relationships and a prerequisite DAG.
 - **Map layer** — `Constellation`s and `Galaxy`s: thematic communities of concepts, the
