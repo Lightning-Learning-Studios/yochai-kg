@@ -175,9 +175,15 @@ async def get_connections(reference: str, kinds: list[str] | None = None, limit:
 @mcp.tool()
 async def run_cypher(query: str, params: dict | None = None, limit: int | None = None):
     """Run your OWN read-only Cypher and traverse the graph freely — the raw doorway.
-    Writes/admin are blocked and a LIMIT is enforced. See the schema in docs/schema.md
-    for every label, relationship type, and property. Use search_corpus for semantic
-    search (vector); use this for structural graph traversal."""
+    Send one read query that ends in RETURN, with optional $parameters.
+    Limits: read only (writes, admin commands, LOAD CSV, USE, EXPLAIN and PROFILE are
+    refused); procedures limited to db.index.vector.queryNodes and
+    db.index.fulltext.queryNodes; built-in Cypher functions only (no plugin functions);
+    at most `limit` rows (default 8, maximum 25), whatever LIMIT the query has;
+    at most 256 KB of JSON per response; 10 second time limit. When rows are cut,
+    `truncated` is true. Returns {row_count, rows, truncated, note} or {error}.
+    See docs/schema.md for every label, relationship type, and property. Use
+    search_corpus for semantic search (vector); use this for structural traversal."""
     return await tools.run_cypher(query, params, limit)
 
 

@@ -81,13 +81,16 @@ anything the curated tools do not cover. It has these limits:
 
 | Limit | Behaviour |
 | --- | --- |
-| Read only | Write and admin clauses (`CREATE`, `MERGE`, `SET`, `DELETE`, `LOAD CSV`, and similar) are rejected. The query runs in a read transaction. |
-| Procedures | Only `db.index.vector.queryNodes` and `db.index.fulltext.queryNodes` may be called. Any `apoc`, `gds` or `dbms` name is rejected. |
+| Shape | Send one read query that ends in `RETURN`. Writes, admin commands, `LOAD CSV`, `USE`, `EXPLAIN` and `PROFILE` are refused. The query runs in a read transaction. |
+| Procedures and functions | Only `db.index.vector.queryNodes` and `db.index.fulltext.queryNodes` may be called. Only built-in Cypher functions may be used. |
+| Size | A response holds at most 256 KB of JSON. Rows past that are dropped and `truncated` is `true`. |
 | Rows | You get at most `limit` rows. The default is 8 and the maximum is 25. A larger `LIMIT` inside your query does not raise the cap. When more rows exist, `truncated` is `true`. |
 | Time | A query that runs longer than 10 seconds is stopped and returns an `error`. |
 | Access | There are no separate roles. Any caller that passes the gateway's API key check can use it. |
 
 The response is `{row_count, rows, truncated, note}`, or `{error}` when the query is refused or fails.
+Words such as `set` or `delete` inside a string or a parameter value are fine. They are
+refused only when they are part of the query itself.
 
 `run_cypher` reads raw nodes and applies no filtering of its own beyond the limits above.
 The curated entity tools (`search_entities`, `get_entities_in_passage`,

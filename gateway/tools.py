@@ -7,23 +7,20 @@ schema (node labels, edge types, properties) is documented in docs/schema.md.
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 import re
 from typing import Any
 
 from . import config
+from . import cypher_guard as guard
 from .embeddings import embed_query
-from .neo4j_client import read, read_with_vector
+from .neo4j_client import explain, read, read_with_vector
 
-# run_cypher only permits these read procedures (the vector/fulltext indexes).
-_ALLOWED_CALL_PROCS = {"db.index.vector.querynodes", "db.index.fulltext.querynodes"}
-# Any CALL that is not a subquery (`CALL {`). Captures the next token so that
-# odd spellings (backticks, line breaks) cannot slip past the allow-list.
-_CALL_PROC_RE = re.compile(r"\bcall\b\s*(?!\{)([^\s(]+)", re.IGNORECASE)
-# Plugin namespaces are refused anywhere in the query, as procedures or as
-# functions (for example apoc.cypher.run...).
-_BLOCKED_NAMESPACE_RE = re.compile(r"\b(apoc|gds|dbms)\s*\.", re.IGNORECASE)
-# True when the query already ends with a literal or parameter LIMIT.
-_TRAILING_LIMIT_RE = re.compile(r"\blimit\s+(\d+|\$\w+)\s*$", re.IGNORECASE)
+logger = logging.getLogger(__name__)
+
+# Largest run_cypher response, measured as serialized JSON.
+MAX_RESPONSE_BYTES = 256 * 1024
 
 
 def _deep_link(anchor: str | None) -> str | None:
@@ -455,13 +452,19 @@ async def get_connections(reference: str, kinds: list[str] | None = None, limit:
 async def run_cypher(query: str, params: dict[str, Any] | None = None, limit: int | None = None) -> dict[str, Any]:
     """Run your OWN read-only Cypher and traverse the graph however you like — this
     is the raw doorway. Limits:
-    - Read only. Write and admin clauses are rejected, and the query runs in a
-      READ transaction.
-    - Procedures: only db.index.vector.queryNodes and db.index.fulltext.queryNodes
-      may be called. Any apoc, gds or dbms name is rejected.
+    - One read-only query that ends in RETURN. Writes, admin commands, LOAD CSV,
+      USE, EXPLAIN and PROFILE are refused. The query runs in a READ transaction.
+    - Procedures: only db.index.vector.queryNodes and db.index.fulltext.queryNodes.
+      Functions: only built-in Cypher functions (no plugin functions).
     - Rows: at most `limit` rows come back (default config.DEFAULT_LIMIT, hard
       maximum config.MAX_LIMIT). The cap holds even if your query has a larger
       LIMIT. When more rows exist, `truncated` is true.
+    - Size: at most MAX_RESPONSE_BYTES (256 KB) of JSON. Rows past that are
+      dropped and `truncated` is true.
+    - Checks: a text check on the query without comments and string literals,
+      then the main gate: the query is planned with EXPLAIN (nothing runs)
+      inside a CALL subquery, and every plan operator, procedure and function
+      must be on an allow-list. Only then does it run.
     - Time: the query is stopped after config.NEO4J_QUERY_TIMEOUT_SECONDS.
     - Scope: this tool reads raw nodes. It does not apply the entity-type default
       that the entity tools use (search_entities and the like), so rows of
@@ -471,30 +474,47 @@ async def run_cypher(query: str, params: dict[str, Any] | None = None, limit: in
     (For semantic search use search_corpus — you can't easily pass a 1024-d
     vector here.)"""
     n = config.clamp_limit(limit)
-    q = query.strip().rstrip(";")
+    q = query.strip()
+    while q.endswith(";"):
+        q = q[:-1].rstrip()
     if not q:
         return {"error": "query is empty"}
-    for m in _CALL_PROC_RE.finditer(q):
-        if m.group(1).lower() not in _ALLOWED_CALL_PROCS:
-            return {"error": f"CALL {m.group(1)} is not permitted. Only read queries "
-                             "(plus db.index.vector / db.index.fulltext) are allowed."}
-    blocked = _BLOCKED_NAMESPACE_RE.search(q.replace("`", ""))
-    if blocked:
-        return {"error": f"{blocked.group(1)}.* procedures and functions are not permitted."}
-    if not _TRAILING_LIMIT_RE.search(q):
-        q = f"{q}\nLIMIT {n}"
     try:
-        # read() rejects write/admin Cypher. Ask for one extra row to detect truncation.
-        rows = await read(q, params or {}, max_rows=n + 1)
+        guard.check_text(q)
+        p = guard.check_params(params)
+    except guard.QueryRefused as e:
+        return {"error": str(e)}
+    wrapped = guard.wrap(q)
+    p[guard.CAP_PARAM] = n + 1  # one extra row tells us whether more exist
+    try:
+        query_type, plan = await explain(wrapped, p)
+        problems = guard.plan_violations(query_type, plan)
+        if problems:
+            logger.info("run_cypher refused at plan check: %s", "; ".join(sorted(set(problems)))[:300])
+            return {"error": guard.GENERIC_REFUSAL}
+        rows = await read(wrapped, p, max_rows=n + 1)
     except ValueError as e:
         return {"error": str(e)}
     except asyncio.TimeoutError:
         return {"error": f"query timed out after {config.NEO4J_QUERY_TIMEOUT_SECONDS:g} seconds"}
     except Exception as e:  # surface Cypher syntax/runtime errors to the agent
         return {"error": f"query failed: {e}"}
+    truncated = len(rows) > n
+    kept: list[dict[str, Any]] = []
+    size = 0
+    for row in rows[:n]:
+        row_bytes = len(json.dumps(row, default=str, ensure_ascii=False).encode("utf-8")) + 1
+        if size + row_bytes > MAX_RESPONSE_BYTES:
+            truncated = True
+            break
+        kept.append(row)
+        size += row_bytes
+    if rows and not kept:
+        return {"error": f"The first row is larger than {MAX_RESPONSE_BYTES // 1024} KB. "
+                         "Return fewer or smaller values."}
     return {
-        "row_count": len(rows[:n]),
-        "rows": rows[:n],
-        "truncated": len(rows) > n,
+        "row_count": len(kept),
+        "rows": kept,
+        "truncated": truncated,
         "note": "read-only result, capped",
     }

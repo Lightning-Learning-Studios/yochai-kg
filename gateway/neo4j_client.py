@@ -15,6 +15,7 @@ from typing import Any
 from neo4j import AsyncDriver, AsyncGraphDatabase
 
 from . import config
+from .cypher_guard import clean
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +25,7 @@ _driver: AsyncDriver | None = None
 # queries, but this guards against accidental/malicious write Cypher.
 _WRITE_CLAUSE = re.compile(
     r"\b(CREATE|MERGE|DELETE|DETACH\s+DELETE|SET|REMOVE|DROP|CALL\s*\{[^}]*\b(CREATE|MERGE|SET|DELETE)\b|"
-    r"LOAD\s+CSV|FOREACH|CREATE\s+(INDEX|CONSTRAINT)|ALTER|GRANT|DENY|REVOKE)\b",
+    r"LOAD\s+CSV|FOREACH|CREATE\s+(INDEX|CONSTRAINT)|ALTER|GRANT|DENY|REVOKE|INSERT|TERMINATE|RENAME)\b",
     re.IGNORECASE,
 )
 
@@ -52,6 +53,36 @@ async def close_driver() -> None:
         _driver = None
 
 
+def _refuse_writes(cypher: str) -> None:
+    """Refuse write/admin clauses. Checked on the text without comments and
+    string literals, so a word such as 'set' inside a string is not a clause."""
+    if _WRITE_CLAUSE.search(clean(cypher)):
+        raise ValueError("Write/admin Cypher is not permitted through the gateway")
+
+
+async def explain(cypher: str, params: dict[str, Any] | None = None) -> tuple[str | None, dict[str, Any] | None]:
+    """Plan a query with EXPLAIN in a READ session. Nothing is executed.
+
+    Returns (query_type, plan) from the result summary: query_type is "r" for a
+    read-only query; plan is the operator tree as a dict.
+    """
+    _refuse_writes(cypher)
+    driver = await get_driver()
+
+    async def _plan() -> tuple[str | None, dict[str, Any] | None]:
+        async with driver.session(
+            database=config.NEO4J_DATABASE,
+            default_access_mode="READ",
+        ) as session:
+            result = await session.run(
+                "EXPLAIN " + cypher, params or {}, timeout=config.NEO4J_QUERY_TIMEOUT_SECONDS
+            )
+            summary = await result.consume()
+            return summary.query_type, summary.plan
+
+    return await asyncio.wait_for(_plan(), timeout=config.NEO4J_QUERY_TIMEOUT_SECONDS + 5)
+
+
 async def read(
     cypher: str,
     params: dict[str, Any] | None = None,
@@ -63,8 +94,7 @@ async def read(
     rest, whatever the query's own LIMIT says. The whole call, including the
     row fetch, must finish within the query timeout plus a 5 second grace.
     """
-    if _WRITE_CLAUSE.search(cypher):
-        raise ValueError("Write/admin Cypher is not permitted through the gateway")
+    _refuse_writes(cypher)
     driver = await get_driver()
 
     async def _fetch() -> list[dict[str, Any]]:
