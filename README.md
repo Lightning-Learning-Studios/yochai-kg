@@ -25,6 +25,10 @@ Built by [Lightning Learning Studios](https://lightningstudios.ai), the team beh
 - **Learning corridors** — built study sequences that walk you through a text concept by concept.
 - **Citations + deep links on everything** — every passage comes back with its reference and a link straight to the source.
 
+### Where the graph lives
+
+The graph runs on a **self-hosted Neo4j 5.26 Community Edition server** with the APOC and Graph Data Science plugins installed. It is not a managed cloud database. The server is private. The only public way in is this gateway, which holds the database credentials so you never see them. The gateway itself uses only Neo4j's built-in vector and full-text indexes. It does not call APOC or Graph Data Science procedures, and `run_cypher` refuses them.
+
 All of it is reachable in two ways: **curated tools** for the common paths, and **`run_cypher`** — a raw, read-only Cypher doorway so your agent can **learn the graph and traverse it however it pleases**. The [schema](./docs/schema.md) documents every node label, relationship type, and property, so you're never limited to what we anticipated. You cannot edit the graph; neither can anyone else — the gateway is read-only by construction (writes refused, no DB credentials exposed).
 
 ---
@@ -131,7 +135,7 @@ The gateway is plain MCP over Streamable-HTTP. Wire it into any agent and you ha
 - Load a **skill** from [`/skills`](./skills/README.md) to get repeatable, high-quality output (a dvar torah, a source sheet, a research brief) instead of ad-hoc prompting.
 - Build product on top: study apps, source-sheet generators, research assistants, classroom tools.
 
-What you get: 18 read-only tools, bilingual results with citations and deep links, and a schema you can rely on. Start at [docs/quickstart-mcp.md](./docs/quickstart-mcp.md).
+What you get: 20 read-only tools, bilingual results with citations and deep links, and a schema you can rely on. Start at [docs/quickstart-mcp.md](./docs/quickstart-mcp.md).
 
 ---
 
@@ -155,7 +159,7 @@ There are **20 read-only MCP tools** covering every layer — corpus and passage
 
 ## Run your own copy
 
-Prefer to run the gateway yourself — for local research, offline work, or to wire into Claude Desktop over stdio? You can, with no hosted key at all. It's a small Python package (`pip install -e .`). Full instructions, including the stdio config for Claude Desktop, are in **[docs/quickstart-mcp.md → Option B](./docs/quickstart-mcp.md)**.
+Prefer to run the gateway yourself — for local research, offline work, or to wire into Claude Desktop over stdio? You can, with no hosted key at all. It's a small Python package (`pip install -e .`). You point it at a Neo4j 5.x server that you run and fill with your own copy of the graph; a plain `bolt://` address is enough. We run Neo4j 5.26 Community Edition, and any 5.x server with vector and full-text index support should work. Full instructions, including the stdio config for Claude Desktop, are in **[docs/quickstart-mcp.md → Option B](./docs/quickstart-mcp.md)**.
 
 ## Contributing
 

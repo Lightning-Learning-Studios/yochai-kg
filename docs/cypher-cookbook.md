@@ -1,10 +1,13 @@
 # Cypher Cookbook (for self-hosters)
 
 If you run your own copy of the graph, these are read-only queries behind the gateway
-tools — handy for exploration or building your own tools. The hosted gateway does **not**
-accept raw Cypher; this is for direct Neo4j access to your own instance.
+tools — handy for exploration or building your own tools. The hosted gateway runs your
+own read-only Cypher only through the `run_cypher` tool; these queries are for direct
+Neo4j access to your own instance.
 
-> Set the database to read-only first: `ALTER DATABASE neo4j SET ACCESS READ ONLY;`
+> Make the database read-only first. On Neo4j Enterprise Edition, run
+> `ALTER DATABASE neo4j SET ACCESS READ ONLY;`. On Community Edition, which has no
+> `ALTER DATABASE`, set `server.databases.read_only=neo4j` in `neo4j.conf` and restart.
 
 ### Semantic passage search (what `search_corpus` runs)
 ```cypher
