@@ -8,8 +8,9 @@ from __future__ import annotations
 import os
 
 # --- Neo4j (read-only) -------------------------------------------------------
-# Point this at a database whose ACCESS is set to READ ONLY
-# (`ALTER DATABASE neo4j SET ACCESS READ ONLY`). The gateway never issues writes.
+# Point this at a read-only database. Enterprise Edition: `ALTER DATABASE neo4j SET
+# ACCESS READ ONLY`. Community Edition: `server.databases.read_only=neo4j` in
+# neo4j.conf. The gateway never issues writes.
 NEO4J_URI = os.getenv("NEO4J_YOCHAI_URI", "")
 NEO4J_USER = os.getenv("NEO4J_YOCHAI_USERNAME", "neo4j")
 NEO4J_PASSWORD = os.getenv("NEO4J_YOCHAI_PASSWORD", "")
