@@ -52,20 +52,39 @@ async def close_driver() -> None:
         _driver = None
 
 
-async def read(cypher: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """Run a read-only Cypher query in an explicit READ transaction."""
+async def read(
+    cypher: str,
+    params: dict[str, Any] | None = None,
+    max_rows: int | None = None,
+) -> list[dict[str, Any]]:
+    """Run a read-only Cypher query in an explicit READ transaction.
+
+    max_rows, when given, stops reading after that many rows and discards the
+    rest, whatever the query's own LIMIT says. The whole call, including the
+    row fetch, must finish within the query timeout plus a 5 second grace.
+    """
     if _WRITE_CLAUSE.search(cypher):
         raise ValueError("Write/admin Cypher is not permitted through the gateway")
     driver = await get_driver()
-    async with driver.session(
-        database=config.NEO4J_DATABASE,
-        default_access_mode="READ",
-    ) as session:
-        result = await asyncio.wait_for(
-            session.run(cypher, params or {}, timeout=config.NEO4J_QUERY_TIMEOUT_SECONDS),
-            timeout=config.NEO4J_QUERY_TIMEOUT_SECONDS + 5,
-        )
-        return await result.data()
+
+    async def _fetch() -> list[dict[str, Any]]:
+        async with driver.session(
+            database=config.NEO4J_DATABASE,
+            default_access_mode="READ",
+        ) as session:
+            result = await session.run(
+                cypher, params or {}, timeout=config.NEO4J_QUERY_TIMEOUT_SECONDS
+            )
+            if max_rows is None:
+                return await result.data()
+            rows: list[dict[str, Any]] = []
+            async for record in result:
+                rows.append(record.data())
+                if len(rows) >= max_rows:
+                    break
+            return rows
+
+    return await asyncio.wait_for(_fetch(), timeout=config.NEO4J_QUERY_TIMEOUT_SECONDS + 5)
 
 
 async def read_with_vector(
