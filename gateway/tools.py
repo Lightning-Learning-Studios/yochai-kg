@@ -6,6 +6,7 @@ schema (node labels, edge types, properties) is documented in docs/schema.md.
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import Any
 
@@ -15,7 +16,14 @@ from .neo4j_client import read, read_with_vector
 
 # run_cypher only permits these read procedures (the vector/fulltext indexes).
 _ALLOWED_CALL_PROCS = {"db.index.vector.querynodes", "db.index.fulltext.querynodes"}
-_CALL_PROC_RE = re.compile(r"\bcall\s+([a-z0-9_.]+)", re.IGNORECASE)
+# Any CALL that is not a subquery (`CALL {`). Captures the next token so that
+# odd spellings (backticks, line breaks) cannot slip past the allow-list.
+_CALL_PROC_RE = re.compile(r"\bcall\b\s*(?!\{)([^\s(]+)", re.IGNORECASE)
+# Plugin namespaces are refused anywhere in the query, as procedures or as
+# functions (for example apoc.cypher.run...).
+_BLOCKED_NAMESPACE_RE = re.compile(r"\b(apoc|gds|dbms)\s*\.", re.IGNORECASE)
+# True when the query already ends with a literal or parameter LIMIT.
+_TRAILING_LIMIT_RE = re.compile(r"\blimit\s+(\d+|\$\w+)\s*$", re.IGNORECASE)
 
 
 def _deep_link(anchor: str | None) -> str | None:
@@ -446,22 +454,47 @@ async def get_connections(reference: str, kinds: list[str] | None = None, limit:
 
 async def run_cypher(query: str, params: dict[str, Any] | None = None, limit: int | None = None) -> dict[str, Any]:
     """Run your OWN read-only Cypher and traverse the graph however you like — this
-    is the raw doorway. Writes/admin are rejected; only db.index.vector/fulltext
-    CALLs are allowed; a LIMIT is enforced. See docs/schema.md for every node label,
-    relationship type, and property. (For semantic search use search_corpus — you
-    can't easily pass a 1024-d vector here.)"""
+    is the raw doorway. Limits:
+    - Read only. Write and admin clauses are rejected, and the query runs in a
+      READ transaction.
+    - Procedures: only db.index.vector.queryNodes and db.index.fulltext.queryNodes
+      may be called. Any apoc, gds or dbms name is rejected.
+    - Rows: at most `limit` rows come back (default config.DEFAULT_LIMIT, hard
+      maximum config.MAX_LIMIT). The cap holds even if your query has a larger
+      LIMIT. When more rows exist, `truncated` is true.
+    - Time: the query is stopped after config.NEO4J_QUERY_TIMEOUT_SECONDS.
+    - Scope: this tool reads raw nodes. It does not apply the entity-type default
+      that the entity tools use (search_entities and the like), so rows of
+      every entity type can appear, including nameless ones. Filter in your own
+      Cypher if you need that.
+    See docs/schema.md for every node label, relationship type, and property.
+    (For semantic search use search_corpus — you can't easily pass a 1024-d
+    vector here.)"""
     n = config.clamp_limit(limit)
     q = query.strip().rstrip(";")
+    if not q:
+        return {"error": "query is empty"}
     for m in _CALL_PROC_RE.finditer(q):
         if m.group(1).lower() not in _ALLOWED_CALL_PROCS:
             return {"error": f"CALL {m.group(1)} is not permitted. Only read queries "
                              "(plus db.index.vector / db.index.fulltext) are allowed."}
-    if "limit" not in q.lower():
+    blocked = _BLOCKED_NAMESPACE_RE.search(q.replace("`", ""))
+    if blocked:
+        return {"error": f"{blocked.group(1)}.* procedures and functions are not permitted."}
+    if not _TRAILING_LIMIT_RE.search(q):
         q = f"{q}\nLIMIT {n}"
     try:
-        rows = await read(q, params or {})  # read() rejects write/admin Cypher
+        # read() rejects write/admin Cypher. Ask for one extra row to detect truncation.
+        rows = await read(q, params or {}, max_rows=n + 1)
     except ValueError as e:
         return {"error": str(e)}
+    except asyncio.TimeoutError:
+        return {"error": f"query timed out after {config.NEO4J_QUERY_TIMEOUT_SECONDS:g} seconds"}
     except Exception as e:  # surface Cypher syntax/runtime errors to the agent
         return {"error": f"query failed: {e}"}
-    return {"row_count": len(rows[:n]), "rows": rows[:n], "note": "read-only result, capped"}
+    return {
+        "row_count": len(rows[:n]),
+        "rows": rows[:n],
+        "truncated": len(rows) > n,
+        "note": "read-only result, capped",
+    }

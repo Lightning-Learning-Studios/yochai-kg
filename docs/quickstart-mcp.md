@@ -74,6 +74,27 @@ MCP_TRANSPORT=http PORT=8000 yochai-kg-gateway
 | `search_entities(query, entity_type?)` | Search the 2.5M-node extraction layer |
 | `get_related_entities(entity_id, rel_types?)` | Entity-to-entity relations within texts |
 
+## The free-query tool: `run_cypher`
+
+`run_cypher(query, params?, limit?)` runs Cypher that you write. It is the way to reach
+anything the curated tools do not cover. It has these limits:
+
+| Limit | Behaviour |
+| --- | --- |
+| Read only | Write and admin clauses (`CREATE`, `MERGE`, `SET`, `DELETE`, `LOAD CSV`, and similar) are rejected. The query runs in a read transaction. |
+| Procedures | Only `db.index.vector.queryNodes` and `db.index.fulltext.queryNodes` may be called. Any `apoc`, `gds` or `dbms` name is rejected. |
+| Rows | You get at most `limit` rows. The default is 8 and the maximum is 25. A larger `LIMIT` inside your query does not raise the cap. When more rows exist, `truncated` is `true`. |
+| Time | A query that runs longer than 10 seconds is stopped and returns an `error`. |
+| Access | There are no separate roles. Any caller that passes the gateway's API key check can use it. |
+
+The response is `{row_count, rows, truncated, note}`, or `{error}` when the query is refused or fails.
+
+`run_cypher` reads raw nodes and applies no filtering of its own beyond the limits above.
+The curated entity tools (`search_entities`, `get_entities_in_passage`,
+`get_related_entities`) may hide some entity types by default. `run_cypher` does not, so
+rows of every entity type can appear, including types with empty names. Add your own
+`WHERE` clause if you want a filtered view.
+
 ## A first conversation
 
 > "Use yochai-kg to find three passages on *teshuvah* (repentance), then show me one
