@@ -3,64 +3,10 @@ import asyncio
 
 import pytest
 
+from test_cypher_guard import FakeDriver
+
 from gateway import config, neo4j_client, tools
-
-
-class FakeRecord:
-    def __init__(self, i):
-        self._i = i
-
-    def data(self):
-        return {"i": self._i}
-
-
-class FakeResult:
-    def __init__(self, total):
-        self._total = total
-        self.consumed = 0
-
-    def __aiter__(self):
-        return self._gen()
-
-    async def _gen(self):
-        for i in range(self._total):
-            self.consumed += 1
-            yield FakeRecord(i)
-
-    async def data(self):
-        return [{"i": i} for i in range(self._total)]
-
-
-class FakeSession:
-    def __init__(self, driver):
-        self._driver = driver
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-    async def run(self, cypher, params, timeout=None):
-        d = self._driver
-        d.calls.append({"cypher": cypher, "params": params, "timeout": timeout, "mode": d.mode})
-        if d.delay:
-            await asyncio.sleep(d.delay)
-        d.result = FakeResult(d.total_rows)
-        return d.result
-
-
-class FakeDriver:
-    def __init__(self, total_rows=1000, delay=0.0):
-        self.total_rows = total_rows
-        self.delay = delay
-        self.calls = []
-        self.mode = None
-        self.result = None
-
-    def session(self, database=None, default_access_mode=None):
-        self.mode = default_access_mode
-        return FakeSession(self)
+from gateway import cypher_guard as guard
 
 
 @pytest.fixture
@@ -71,7 +17,13 @@ def driver(monkeypatch):
         return fake
 
     monkeypatch.setattr(neo4j_client, "get_driver", _get_driver)
+    monkeypatch.setattr(tools, "_SLOTS", None)
     return fake
+
+
+def runs(driver):
+    """The calls that ran a query (the gateway plans each query with EXPLAIN first)."""
+    return [c for c in driver.calls if not c["cypher"].startswith("EXPLAIN ")]
 
 
 def run(coro):
@@ -98,7 +50,7 @@ def test_cap_never_exceeds_max_limit(driver):
 
 
 def test_small_result_is_not_truncated(driver):
-    driver.total_rows = 3
+    driver.rows = [{"i": i} for i in range(3)]
     out = run(tools.run_cypher("MATCH (n) RETURN n", limit=10))
     assert out["row_count"] == 3
     assert out["truncated"] is False
@@ -106,24 +58,37 @@ def test_small_result_is_not_truncated(driver):
 
 
 def test_limit_added_when_query_has_none(driver):
-    run(tools.run_cypher("MATCH (n) RETURN n", limit=7))
-    assert driver.calls[0]["cypher"].rstrip().endswith("LIMIT 7")
+    q = "MATCH (n) RETURN n"
+    run(tools.run_cypher(q, limit=7))
+    sent = runs(driver)[0]
+    # The cap is a server-side parameter on a wrapper around the caller's query.
+    assert sent["cypher"] == guard.wrap(q)
+    assert sent["cypher"].rstrip().endswith("LIMIT $__gateway_cap")
+    assert sent["params"]["__gateway_cap"] == 8  # one extra row tells us the result was cut
 
 
 def test_word_limit_inside_query_does_not_skip_the_cap(driver):
     run(tools.run_cypher("MATCH (n) WHERE n.note = 'limit' RETURN n", limit=7))
-    assert driver.calls[0]["cypher"].rstrip().endswith("LIMIT 7")
+    sent = runs(driver)[0]
+    assert sent["cypher"].rstrip().endswith("LIMIT $__gateway_cap")
+    assert sent["params"]["__gateway_cap"] == 8
 
 
 def test_existing_trailing_limit_is_kept(driver):
     run(tools.run_cypher("MATCH (n) RETURN n LIMIT 2", limit=7))
-    assert driver.calls[0]["cypher"].count("LIMIT") == 1
+    # The caller's LIMIT stays, and the gateway's cap is added outside it.
+    assert runs(driver)[0]["cypher"].count("LIMIT") == 2
 
 
 def test_query_runs_in_read_mode_with_timeout(driver):
     run(tools.run_cypher("MATCH (n) RETURN n"))
-    assert driver.calls[0]["mode"] == "READ"
-    assert driver.calls[0]["timeout"] == config.NEO4J_QUERY_TIMEOUT_SECONDS
+    assert len(driver.calls) == 2  # EXPLAIN, then the run
+    for call in driver.calls:
+        assert call["mode"] == "READ"
+        # The timeout travels inside the query object, so the server enforces it.
+        assert call["timeout"] == config.NEO4J_QUERY_TIMEOUT_SECONDS
+        assert "timeout" not in call["kwargs"]
+        assert "timeout" not in call["params"]
 
 
 def test_slow_query_times_out(driver, monkeypatch):
