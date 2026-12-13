@@ -32,10 +32,14 @@ class FakeRecord:
 
 
 class FakeResult:
-    def __init__(self, rows, summary):
+    def __init__(self, rows, summary, columns):
         self._rows = rows
         self._summary = summary
+        self._columns = columns
         self.consumed = 0
+
+    def keys(self):
+        return list(self._columns)
 
     def __aiter__(self):
         return self._gen()
@@ -53,9 +57,10 @@ class FakeResult:
 
 
 class FakeSession:
-    def __init__(self, drv, mode):
+    def __init__(self, drv, mode, fetch_size):
         self._drv = drv
         self._mode = mode
+        self._fetch_size = fetch_size
 
     async def __aenter__(self):
         return self
@@ -63,11 +68,22 @@ class FakeSession:
     async def __aexit__(self, *exc):
         return False
 
-    async def run(self, cypher, params, timeout=None):
+    async def run(self, query, params=None, **kw):
+        # The gateway must send a neo4j.Query, so the timeout reaches the server.
         d = self._drv
-        d.calls.append({"cypher": cypher, "params": dict(params), "mode": self._mode, "timeout": timeout})
-        rows = [] if cypher.startswith("EXPLAIN ") else d.rows
-        d.result = FakeResult(rows, FakeSummary(d.query_type, d.plan))
+        cypher = getattr(query, "text", query)
+        d.calls.append({"cypher": cypher, "params": dict(params or {}), "mode": self._mode,
+                        "timeout": getattr(query, "timeout", None), "kwargs": kw,
+                        "fetch_size": self._fetch_size})
+        if d.delay:
+            await asyncio.sleep(d.delay)
+        if d.errors:
+            err = d.errors.pop(0)
+            if err is not None:
+                raise err
+        explain = cypher.startswith("EXPLAIN ")
+        rows = [] if explain else d.rows
+        d.result = FakeResult(rows, FakeSummary(d.query_type, d.plan), d.columns)
         return d.result
 
 
@@ -76,11 +92,14 @@ class FakeDriver:
         self.rows = [{"i": i} for i in range(1000)]
         self.query_type = "r"
         self.plan = READ_PLAN
+        self.columns = ["i"]
         self.calls = []
         self.result = None
+        self.delay = 0.0
+        self.errors = []  # raised in order by run(); None means "no error this call"
 
-    def session(self, database=None, default_access_mode=None):
-        return FakeSession(self, default_access_mode)
+    def session(self, database=None, default_access_mode=None, fetch_size=None):
+        return FakeSession(self, default_access_mode, fetch_size)
 
 
 @pytest.fixture
@@ -183,7 +202,7 @@ def test_params_are_not_text_checked():
 # --- wrap() -----------------------------------------------------------------------
 def test_wrap_puts_cap_on_the_server_and_ends_line_comments():
     w = guard.wrap("MATCH (t:Text) RETURN t.title AS x LIMIT 3 // note")
-    assert w.startswith("CALL {\n")
+    assert w.startswith("CALL () {\n")
     assert "// note\n}" in w
     assert w.endswith(f"RETURN *\nLIMIT ${guard.CAP_PARAM}")
 
@@ -247,7 +266,10 @@ def test_explain_first_then_run_both_in_read_mode(drv):
     out = run(tools.run_cypher("MATCH (t:Text) RETURN t.title AS x", limit=5))
     assert [c["cypher"].startswith("EXPLAIN ") for c in drv.calls] == [True, False]
     assert {c["mode"] for c in drv.calls} == {"READ"}
+    assert {c["timeout"] for c in drv.calls} == {config.NEO4J_QUERY_TIMEOUT_SECONDS}
+    assert all(c["kwargs"] == {} for c in drv.calls)  # no timeout= sent as a query parameter
     assert drv.calls[1]["cypher"] == guard.wrap("MATCH (t:Text) RETURN t.title AS x")
+    assert drv.calls[1]["fetch_size"] == 1
     assert drv.calls[1]["params"][guard.CAP_PARAM] == 6
     assert out["row_count"] == 5 and out["truncated"] is True
     assert drv.result.consumed <= 6

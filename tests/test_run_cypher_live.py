@@ -27,6 +27,8 @@ def live(monkeypatch):
     monkeypatch.setattr(config, "NEO4J_DATABASE", os.getenv("YOCHAI_KG_LIVE_NEO4J_DATABASE", "neo4j"))
     monkeypatch.setattr(neo4j_client, "_driver", None)
 
+    monkeypatch.setattr(tools, "_SLOTS", None)
+
     def _run(coro_fn):
         async def _wrapped():
             try:
@@ -124,15 +126,52 @@ def test_plan_check_alone_refuses(live, name):
 
     async def _go():
         p2 = dict(p, **{guard.CAP_PARAM: 2})
-        driver = await neo4j_client.get_driver()
-        async with driver.session(database=config.NEO4J_DATABASE, default_access_mode="READ") as s:
-            r = await s.run("EXPLAIN " + guard.wrap(q), p2)
-            summary = await r.consume()
-        return guard.plan_violations(summary.query_type, summary.plan)
+        query_type, plan, _cols = await neo4j_client.explain(guard.wrap(q), p2)
+        return guard.plan_violations(query_type, plan)
 
     problems = live(_go)
     print(f"\nplan-only {name}: {problems}")
     assert problems
+
+
+# Hardening items, live.
+def test_unnamed_return_values_work(live):
+    out = live(lambda: tools.run_cypher("MATCH (t:Text) RETURN t.title, t.slug ORDER BY t.slug", None, 3))
+    assert "error" not in out, out
+    assert set(out["rows"][0]) == {"t.title", "t.slug"}
+
+
+def test_lone_carriage_return_refused(live):
+    out = live(lambda: tools.run_cypher("// x\rRETURN apoc.text.join(['a'], ',') AS r", None, 3))
+    assert out == {"error": guard.CONTROL_CHAR_REFUSAL}
+
+
+def test_semicolon_then_comment_runs(live):
+    out = live(lambda: tools.run_cypher("MATCH (t:Text) RETURN t.title AS title;  // note", None, 3))
+    assert "error" not in out, out
+
+
+def test_collect_of_many_whole_nodes_refused_by_plan_size(live):
+    out = live(lambda: tools.run_cypher("MATCH (n:SemanticUnit) WITH n LIMIT 2000 RETURN collect(n) AS c", None, 3))
+    assert out["error"].startswith("This query is too large to run here."), out
+
+
+def test_server_stops_slow_query(live, monkeypatch):
+    # Bounded even without a timeout; under the 10 million estimated-row limit.
+    monkeypatch.setattr(config, "NEO4J_QUERY_TIMEOUT_SECONDS", 2.0)
+    q = ("MATCH (a:Constellation), (b:Constellation), (g:Galaxy), (k:Galaxy) "
+         "WHERE toUpper(a.name + b.name + g.name + k.name + coalesce(a.description, '') + "
+         "coalesce(b.description, '')) = 'kgrsec-none' RETURN count(*) AS n")
+    out = live(lambda: tools.run_cypher(q, None, 1))
+    if "rows" in out:
+        pytest.skip("this server finished the query within 2 seconds")
+    assert out == {"error": "query timed out after 2 seconds"}
+
+
+def test_errors_have_code_and_no_query_text(live):
+    out = live(lambda: tools.run_cypher("RETURN nosuch(1) AS x", None, 1))
+    assert out["error"].startswith("query failed (Neo.ClientError.Statement.SyntaxError): ")
+    assert "CALL" not in out["error"] and guard.CAP_PARAM not in out["error"] and "offset" not in out["error"]
 
 
 def test_no_probe_nodes_exist(live):
