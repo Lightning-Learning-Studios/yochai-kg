@@ -175,12 +175,18 @@ async def get_connections(reference: str, kinds: list[str] | None = None, limit:
 @mcp.tool()
 async def run_cypher(query: str, params: dict | None = None, limit: int | None = None):
     """Run your OWN read-only Cypher and traverse the graph freely — the raw doorway.
-    Send one read query that ends in RETURN, with optional $parameters.
+    Send one read query that ends in RETURN, with optional $parameters. Name each
+    RETURN value with AS (RETURN g.name AS name); the gateway adds missing names
+    when it can.
     Limits: read only (writes, admin commands, LOAD CSV, USE, EXPLAIN and PROFILE are
     refused); procedures limited to db.index.vector.queryNodes and
     db.index.fulltext.queryNodes; built-in Cypher functions only (no plugin functions);
     at most `limit` rows (default 8, maximum 25), whatever LIMIT the query has;
-    at most 256 KB of JSON per response; 10 second time limit. When rows are cut,
+    at most 256 KB of JSON per response; 10 second time limit; queries the planner
+    expects to read over 10 million rows, sort over 100,000 rows, or collect over
+    1,000 rows into one list (for example collect() of many whole nodes) are
+    refused; at most 3 calls
+    run at once, so a busy server answers "busy, retry". When rows are cut,
     `truncated` is true. Returns {row_count, rows, truncated, note} or {error}.
     See docs/schema.md for every label, relationship type, and property. Use
     search_corpus for semantic search (vector); use this for structural traversal."""

@@ -20,6 +20,24 @@ NEO4J_DATABASE = os.getenv("NEO4J_YOCHAI_DATABASE", "neo4j")
 NEO4J_MAX_POOL = int(os.getenv("GATEWAY_NEO4J_MAX_POOL", "12"))
 NEO4J_QUERY_TIMEOUT_SECONDS = float(os.getenv("GATEWAY_NEO4J_QUERY_TIMEOUT_SECONDS", "10"))
 
+# --- run_cypher resource limits ------------------------------------------------
+# At most this many run_cypher calls run at once in one gateway process. A call
+# that cannot get a slot within RUN_CYPHER_SLOT_WAIT_SECONDS is told to retry.
+RUN_CYPHER_MAX_CONCURRENT = int(os.getenv("GATEWAY_RUN_CYPHER_MAX_CONCURRENT", "3"))
+RUN_CYPHER_SLOT_WAIT_SECONDS = float(os.getenv("GATEWAY_RUN_CYPHER_SLOT_WAIT_SECONDS", "2"))
+# Plan limits, from the planner's row estimates (see cypher_guard.plan_size_problems).
+# Work: no plan operator may expect more rows than this. The largest label in the
+# graph has about 2.6 million nodes, so a scan of any one label passes.
+RUN_CYPHER_MAX_ESTIMATED_ROWS = float(os.getenv("GATEWAY_RUN_CYPHER_MAX_ESTIMATED_ROWS", "10000000"))
+# Sorting: a full sort may not take in more rows than this. A sort holds node
+# references and sort keys, so 100,000 rows stay small, while a sort of every
+# SemanticUnit (360,000) or TextUnit (1 million) is refused.
+RUN_CYPHER_MAX_SORTED_ROWS = float(os.getenv("GATEWAY_RUN_CYPHER_MAX_SORTED_ROWS", "100000"))
+# Collecting: collect() and COLLECT subqueries may not take in more rows than this.
+# The list leaves the server as one record. Whole SemanticUnit nodes carry a
+# 1024-number embedding, so 1,000 of them are already tens of megabytes.
+RUN_CYPHER_MAX_COLLECTED_ROWS = float(os.getenv("GATEWAY_RUN_CYPHER_MAX_COLLECTED_ROWS", "1000"))
+
 # --- Embeddings (DeepInfra BGE-M3, 1024-dim) ---------------------------------
 DEEPINFRA_API_URL = "https://api.deepinfra.com/v1/inference/BAAI/bge-m3"
 DEEPINFRA_API_KEY = os.getenv("DEEPINFRA_API_KEY", "")
