@@ -6,9 +6,10 @@ schema (node labels, edge types, properties) is documented in docs/schema.md.
 """
 from __future__ import annotations
 
-import asyncio
 import re
 from typing import Any
+
+from neo4j.exceptions import CypherSyntaxError
 
 from . import config
 from .embeddings import embed_query
@@ -481,14 +482,31 @@ async def run_cypher(query: str, params: dict[str, Any] | None = None, limit: in
     blocked = _BLOCKED_NAMESPACE_RE.search(q.replace("`", ""))
     if blocked:
         return {"error": f"{blocked.group(1)}.* procedures and functions are not permitted."}
-    if not _TRAILING_LIMIT_RE.search(q):
-        q = f"{q}\nLIMIT {n}"
+    # The server-side LIMIT asks for one row more than the cap, so `truncated`
+    # can tell when more rows exist. read(max_rows=...) is the hard cap; the
+    # LIMIT only saves the server work.
+    fetch = n + 1
+    trailing = _TRAILING_LIMIT_RE.search(q)
+    if trailing is None:
+        capped_q = f"{q}\nLIMIT {fetch}"
+    elif trailing.group(1).isdigit() and int(trailing.group(1)) > fetch:
+        capped_q = f"{q[:trailing.start(1)]}{fetch}{q[trailing.end(1):]}"
+    else:
+        capped_q = q
     try:
-        # read() rejects write/admin Cypher. Ask for one extra row to detect truncation.
-        rows = await read(q, params or {}, max_rows=n + 1)
+        # read() rejects write/admin Cypher.
+        try:
+            rows = await read(capped_q, params or {}, max_rows=fetch)
+        except CypherSyntaxError:
+            # The added LIMIT can clash with a query's own LIMIT that the pattern
+            # above did not see (for example one followed by a comment). Run the
+            # query as written; max_rows still caps the rows.
+            if capped_q == q:
+                raise
+            rows = await read(q, params or {}, max_rows=fetch)
     except ValueError as e:
         return {"error": str(e)}
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return {"error": f"query timed out after {config.NEO4J_QUERY_TIMEOUT_SECONDS:g} seconds"}
     except Exception as e:  # surface Cypher syntax/runtime errors to the agent
         return {"error": f"query failed: {e}"}

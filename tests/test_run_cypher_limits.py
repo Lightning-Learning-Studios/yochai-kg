@@ -1,7 +1,9 @@
 """run_cypher limits, checked against a fake Neo4j session (no database needed)."""
 import asyncio
+import re
 
 import pytest
+from neo4j.exceptions import CypherSyntaxError
 
 from gateway import config, neo4j_client, tools
 
@@ -46,7 +48,13 @@ class FakeSession:
         d.calls.append({"cypher": cypher, "params": params, "timeout": timeout, "mode": d.mode})
         if d.delay:
             await asyncio.sleep(d.delay)
-        d.result = FakeResult(d.total_rows)
+        limits = re.findall(r"\bLIMIT\s+(\d+)", cypher, re.IGNORECASE)
+        if d.strict_limit and len(limits) > 1:
+            raise CypherSyntaxError("LIMIT given twice")
+        total = d.total_rows
+        if d.honour_limit and limits:
+            total = min(total, int(limits[-1]))
+        d.result = FakeResult(total)
         return d.result
 
 
@@ -57,6 +65,10 @@ class FakeDriver:
         self.calls = []
         self.mode = None
         self.result = None
+        # Off by default: the server ignores LIMIT, to test the client-side cap.
+        self.honour_limit = False
+        # When on, two LIMITs in one query fail the way a real parse error does.
+        self.strict_limit = False
 
     def session(self, database=None, default_access_mode=None):
         self.mode = default_access_mode
@@ -106,18 +118,57 @@ def test_small_result_is_not_truncated(driver):
 
 
 def test_limit_added_when_query_has_none(driver):
+    # One row more than the cap, so truncation can be seen.
     run(tools.run_cypher("MATCH (n) RETURN n", limit=7))
-    assert driver.calls[0]["cypher"].rstrip().endswith("LIMIT 7")
+    assert driver.calls[0]["cypher"].rstrip().endswith("LIMIT 8")
 
 
 def test_word_limit_inside_query_does_not_skip_the_cap(driver):
     run(tools.run_cypher("MATCH (n) WHERE n.note = 'limit' RETURN n", limit=7))
-    assert driver.calls[0]["cypher"].rstrip().endswith("LIMIT 7")
+    assert driver.calls[0]["cypher"].rstrip().endswith("LIMIT 8")
 
 
 def test_existing_trailing_limit_is_kept(driver):
     run(tools.run_cypher("MATCH (n) RETURN n LIMIT 2", limit=7))
     assert driver.calls[0]["cypher"].count("LIMIT") == 1
+    assert driver.calls[0]["cypher"].endswith("LIMIT 2")
+
+
+def test_truncated_when_gateway_adds_the_limit(driver):
+    # A server that honours LIMIT, and a query with no LIMIT of its own.
+    driver.honour_limit = True
+    out = run(tools.run_cypher("MATCH (n) RETURN n", limit=5))
+    assert out["row_count"] == 5
+    assert out["truncated"] is True
+
+
+def test_large_trailing_limit_is_lowered_on_the_server(driver):
+    driver.honour_limit = True
+    out = run(tools.run_cypher("MATCH (n) RETURN n LIMIT 100000", limit=5))
+    assert driver.calls[0]["cypher"].endswith("LIMIT 6")
+    assert driver.calls[0]["cypher"].count("LIMIT") == 1
+    assert out["row_count"] == 5
+    assert out["truncated"] is True
+
+
+def test_query_with_its_own_unseen_limit_still_runs(driver):
+    # A LIMIT followed by a comment is not seen as trailing. The added LIMIT then
+    # makes a parse error, and the query runs again as written.
+    driver.honour_limit = True
+    driver.strict_limit = True
+    out = run(tools.run_cypher("MATCH (n) RETURN n LIMIT 3 // three rows", limit=7))
+    assert "error" not in out
+    assert out["row_count"] == 3
+    assert out["truncated"] is False
+    assert len(driver.calls) == 2
+    assert driver.calls[1]["cypher"] == "MATCH (n) RETURN n LIMIT 3 // three rows"
+
+
+def test_real_syntax_error_is_reported_once(driver):
+    driver.strict_limit = True
+    out = run(tools.run_cypher("MATCH (n) RETURN n LIMIT 1 LIMIT 2"))
+    assert "query failed" in out["error"]
+    assert len(driver.calls) == 1
 
 
 def test_query_runs_in_read_mode_with_timeout(driver):
