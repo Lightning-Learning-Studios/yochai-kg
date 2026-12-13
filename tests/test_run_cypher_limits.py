@@ -2,7 +2,6 @@
 import asyncio
 
 import pytest
-
 from test_cypher_guard import FakeDriver
 
 from gateway import config, neo4j_client, tools
