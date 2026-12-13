@@ -16,6 +16,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from . import config, tools
 
 logging.basicConfig(level=logging.INFO)
+# Request URLs can carry caller keys, so the HTTP client logs warnings only.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # Hosted behind a reverse proxy (Railway) with arbitrary forwarded Host headers,
 # and gated by our own API key. MCP's DNS-rebinding host check (meant to protect
