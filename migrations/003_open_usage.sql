@@ -1,6 +1,6 @@
 -- Yochai open plugin server: daily usage counts.
 --
--- NOT APPLIED. Apply only after explicit approval (see readiverse-haven CLAUDE.md).
+-- Apply only after explicit approval (see readiverse-haven CLAUDE.md).
 -- Until it is applied the open server keeps its counts in memory and logs a
 -- warning when a flush is refused; nothing else is affected.
 --
@@ -20,13 +20,13 @@ CREATE TABLE IF NOT EXISTS public.yochai_open_usage_daily (
 );
 
 ALTER TABLE public.yochai_open_usage_daily ENABLE ROW LEVEL SECURITY;
--- No policies: only the service role (which bypasses RLS) reads or writes.
+REVOKE ALL ON TABLE public.yochai_open_usage_daily FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.record_yochai_open_usage(p_rows jsonb)
 RETURNS void
 LANGUAGE sql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
   INSERT INTO public.yochai_open_usage_daily AS u (day, tool, client, calls, errors)
   SELECT (r->>'day')::date,

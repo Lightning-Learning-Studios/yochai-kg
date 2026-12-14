@@ -26,4 +26,5 @@ create index if not exists yochai_kg_api_keys_email_idx
     on public.yochai_kg_api_keys (email);
 
 alter table public.yochai_kg_api_keys enable row level security;
--- (Intentionally no policies: service-role key bypasses RLS; nobody else gets in.)
+-- Row policies do not cover table-wide privileges such as TRUNCATE.
+revoke all on table public.yochai_kg_api_keys from public, anon, authenticated;

@@ -83,7 +83,7 @@ Claude and ChatGPT send requests from shared addresses on behalf of many people.
 
 The server counts calls per day, per tool and per assistant (Claude, ChatGPT, other). It counts new connections as `_session`. It stores no question, no result and no network address.
 
-Until `migrations/003_open_usage.sql` is applied, the counts stay in memory and reset on each deploy. The migration is not applied. Apply it only with the owner's approval.
+Production received `migrations/003_open_usage.sql` on 14 December 2026. The open server also needs both Supabase settings in the table above. Without them, the server keeps counts in memory and loses them on restart. When configured, it sends counts every 5 minutes.
 
 These counts cannot show how many different people use the plugin, or how many return. Claude and ChatGPT hide the person behind a shared address. The directories report installs. Visits and new accounts on yochai.wiki are counted there, from the source tag that every passage link carries.
 

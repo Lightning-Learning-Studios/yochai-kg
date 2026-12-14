@@ -11,9 +11,7 @@
 -- which MCP client, HTTP status and latency. It never stores tool arguments,
 -- queries or results.
 
--- The key table is created by 001_api_keys.sql. Declare it idempotently here too
--- (canonical copy: readiverse-haven infrastructure/supabase/migrations/
--- 20261029120000_yochai_kg_api_usage.sql). Where 001 ran, this block is a no-op.
+-- Repeat the key table protection for installations that already ran 001.
 CREATE TABLE IF NOT EXISTS public.yochai_kg_api_keys (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email text NOT NULL,
@@ -34,6 +32,7 @@ ALTER TABLE public.yochai_kg_api_keys
   ADD COLUMN IF NOT EXISTS request_count bigint NOT NULL DEFAULT 0;
 
 ALTER TABLE public.yochai_kg_api_keys ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.yochai_kg_api_keys FROM PUBLIC, anon, authenticated;
 
 -- One row per authenticated /mcp HTTP request.
 CREATE TABLE IF NOT EXISTS public.yochai_kg_api_usage (
@@ -58,7 +57,8 @@ CREATE INDEX IF NOT EXISTS yochai_kg_api_usage_created_idx
 ALTER TABLE public.yochai_kg_api_usage ENABLE ROW LEVEL SECURITY;
 
 -- Only the gateway (service role, which bypasses RLS) reads or writes the log.
-REVOKE ALL ON public.yochai_kg_api_usage FROM anon, authenticated;
+REVOKE ALL ON TABLE public.yochai_kg_api_usage FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON SEQUENCE public.yochai_kg_api_usage_id_seq FROM PUBLIC, anon, authenticated;
 
 COMMENT ON TABLE public.yochai_kg_api_usage IS
   'Metadata-only per-request log for the Yochai Open KG MCP gateway. No payloads.';
@@ -78,7 +78,7 @@ CREATE OR REPLACE FUNCTION public.record_yochai_kg_api_usage(
 RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 BEGIN
   UPDATE public.yochai_kg_api_keys AS keys
