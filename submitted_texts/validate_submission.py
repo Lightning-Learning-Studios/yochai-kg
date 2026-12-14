@@ -11,6 +11,7 @@ Usage:
 Exits non-zero if any submission has errors. Warnings do not fail the run.
 """
 from __future__ import annotations
+
 import re
 import sys
 from pathlib import Path
@@ -45,12 +46,12 @@ def _load_vocab():
     sections, genres = set(_FALLBACK_SECTIONS), set(_FALLBACK_GENRES)
     try:
         text = GENERATOR.read_text(encoding="utf-8")
-        cfg = re.search(r"CATEGORY_CONFIG\s*=\s*OrderedDict\(\[(.*?)\]\)", text, re.S)
+        cfg = re.search(r"CATEGORY_CONFIG\s*=\s*OrderedDict\(\[(.*?)\]\)", text, re.DOTALL)
         if cfg:
             keys = re.findall(r"\(\s*['\"]([a-z_]+)['\"]", cfg.group(1))
             if keys:
                 sections = set(keys)
-        gmap = re.search(r"GENRE_TS_MAP\s*=\s*\{(.*?)\}", text, re.S)
+        gmap = re.search(r"GENRE_TS_MAP\s*=\s*\{(.*?)\}", text, re.DOTALL)
         if gmap:
             keys = re.findall(r"['\"]([a-z_]+)['\"]\s*:", gmap.group(1))
             if keys:
