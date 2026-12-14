@@ -74,6 +74,43 @@ MCP_TRANSPORT=http PORT=8000 yochai-kg-gateway
 | `search_entities(query, entity_type?)` | Search the 2.5M-node extraction layer |
 | `get_related_entities(entity_id, rel_types?)` | Entity-to-entity relations within texts |
 
+## The free-query tool: `run_cypher`
+
+`run_cypher(query, params?, limit?)` runs Cypher that you write. It is the way to reach
+anything the curated tools do not cover. It has these limits:
+
+| Limit | Behaviour |
+| --- | --- |
+| Shape | Send one read query that ends in `RETURN`. Writes, admin commands, `LOAD CSV`, `USE`, `EXPLAIN` and `PROFILE` are refused. The query runs in a read transaction. A trailing semicolon is fine. |
+| Names | Give every `RETURN` value a name with `AS`, for example `RETURN g.name AS name`. If you leave a name out, the gateway adds one when it can. The added name is the value's own text, such as `g.name`. |
+| Procedures and functions | Only `db.index.vector.queryNodes` and `db.index.fulltext.queryNodes` may be called. Only built-in Cypher functions may be used. |
+| Size | A response holds at most 256 KB of JSON. The gateway stops reading at the row that would pass this size, and `truncated` is `true`. |
+| Rows | You get at most `limit` rows. The default is 8 and the maximum is 25. A larger `LIMIT` inside your query does not raise the cap. When more rows exist, `truncated` is `true`. |
+| Plan size | The gateway refuses a query before it runs if the database expects it to read more than 10 million rows. It also refuses a query that sorts more than 100,000 rows, or collects more than 1,000 rows into one list with `collect()` or a `COLLECT` subquery. Add a `LIMIT` before the sort or the `collect()`, or return properties instead of whole nodes. |
+| Time | The database stops a query that runs longer than 10 seconds, and you get an `error`. |
+| Load | At most 3 `run_cypher` calls run at the same time. If all 3 are busy for 2 seconds, you get a "busy, retry" `error`. Wait a few seconds and send the query again. |
+| Access | There are no separate roles. Any caller that passes the gateway's API key check can use it. |
+
+The response is `{row_count, rows, truncated, note}`, or `{error}` when the query is refused or fails.
+An error from the database keeps its Neo4j status code, for example `Neo.ClientError.Statement.SyntaxError`.
+Words such as `set` or `delete` inside a string or a parameter value are fine. They are
+also fine as a map key or a name, for example `{set: 1}`. They are refused when they are
+a clause of the query.
+
+```cypher
+MATCH (c:Constellation)-[:IN_GALAXY]->(g:Galaxy)
+RETURN g.name AS galaxy, count(c) AS constellations
+ORDER BY constellations DESC
+```
+
+The [Cypher cookbook](./cypher-cookbook.md) has more examples that work with `run_cypher`.
+
+`run_cypher` reads raw nodes and applies no filtering of its own beyond the limits above.
+The curated entity tools (`search_entities`, `get_entities_in_passage`,
+`get_related_entities`) may hide some entity types by default. `run_cypher` does not, so
+rows of every entity type can appear, including types with empty names. Add your own
+`WHERE` clause if you want a filtered view.
+
 ## A first conversation
 
 > "Use yochai-kg to find three passages on *teshuvah* (repentance), then show me one

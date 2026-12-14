@@ -5,6 +5,7 @@ to clients — this runs server-side only.
 """
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 
@@ -81,6 +82,6 @@ async def validate_key(api_key: str) -> bool:
                 headers=_headers({"Prefer": "return=minimal"}),
                 json={"last_used_at": "now()"},
             )
-        except Exception:
-            pass
+        except httpx.HTTPError:
+            logging.getLogger(__name__).warning("Could not update key usage time")
         return True

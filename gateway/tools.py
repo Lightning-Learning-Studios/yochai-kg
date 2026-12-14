@@ -6,16 +6,23 @@ schema (node labels, edge types, properties) is documented in docs/schema.md.
 """
 from __future__ import annotations
 
+import asyncio
+import json
+import logging
 import re
 from typing import Any
 
-from . import config
-from .embeddings import embed_query
-from .neo4j_client import read, read_with_vector
+from neo4j.exceptions import DriverError, Neo4jError
 
-# run_cypher only permits these read procedures (the vector/fulltext indexes).
-_ALLOWED_CALL_PROCS = {"db.index.vector.querynodes", "db.index.fulltext.querynodes"}
-_CALL_PROC_RE = re.compile(r"\bcall\s+([a-z0-9_.]+)", re.IGNORECASE)
+from . import config
+from . import cypher_guard as guard
+from .embeddings import embed_query
+from .neo4j_client import EXPLAIN_PREFIX, explain, read, read_capped, read_with_vector
+
+logger = logging.getLogger(__name__)
+
+# Largest run_cypher response, measured as serialized JSON.
+MAX_RESPONSE_BYTES = 256 * 1024
 
 
 def _deep_link(anchor: str | None) -> str | None:
@@ -444,24 +451,175 @@ async def get_connections(reference: str, kinds: list[str] | None = None, limit:
     return {"reference": reference, "count": len(rows), "connections": rows}
 
 
+_SLOTS: tuple[asyncio.AbstractEventLoop, asyncio.Semaphore] | None = None
+
+BUSY_ERROR = ("The server is busy with other run_cypher queries. Retry in a few seconds.")
+UNAVAILABLE_ERROR = "The graph database is not reachable right now. Retry in a minute."
+_TIMEOUT_CODES = ("Neo.ClientError.Transaction.TransactionTimedOut",
+                  "Neo.ClientError.Transaction.TransactionTimedOutClientConfiguration")
+_POSITION_RE = re.compile(r"\s*\(line \d+, column \d+ \(offset: \d+\)\)")
+_JAVA_CLASS_RE = re.compile(r"\b(?:[a-z_][\w$]*\.){2,}[A-Z][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?::\s*)?")
+
+
+def _slots() -> asyncio.Semaphore:
+    """The process-wide run_cypher slots, made once per event loop.
+
+    The gateway runs one event loop, so this is one semaphore for the process.
+    """
+    global _SLOTS
+    loop = asyncio.get_running_loop()
+    if _SLOTS is None or _SLOTS[0] is not loop:
+        _SLOTS = (loop, asyncio.Semaphore(config.RUN_CYPHER_MAX_CONCURRENT))
+    return _SLOTS[1]
+
+
+def _row_bytes(row: dict[str, Any]) -> int:
+    return len(json.dumps(row, default=str, ensure_ascii=False).encode("utf-8")) + 1
+
+
+def _timeout_error() -> dict[str, Any]:
+    return {"error": f"query timed out after {config.NEO4J_QUERY_TIMEOUT_SECONDS:g} seconds"}
+
+
+def _public_error(e: BaseException) -> dict[str, Any]:
+    """A short error for the caller. The full error goes to the server log only.
+
+    Keeps the Neo4j status code and the first line of a client error message,
+    without positions (they refer to the wrapped query), the gateway's cap
+    parameter, or Java class names. Database and driver errors get a fixed
+    message, so host names and internals never reach the caller.
+    """
+    if isinstance(e, TimeoutError):
+        return _timeout_error()
+    if isinstance(e, Neo4jError) and e.code:
+        code = e.code
+        if code in _TIMEOUT_CODES:
+            return _timeout_error()
+        if not code.startswith("Neo.ClientError."):
+            return {"error": f"query failed ({code}). Retry later or simplify the query."}
+        msg = (e.message or "").strip().split("\n", 1)[0]
+        msg = _POSITION_RE.sub("", msg)
+        msg = _JAVA_CLASS_RE.sub("", msg)
+        msg = re.sub(r"\s{2,}", " ", msg).strip(" :")
+        if guard.CAP_PARAM in msg or "CALL () {" in msg:
+            msg = ""
+        if len(msg) > 240:
+            msg = msg[:237] + "..."
+        return {"error": f"query failed ({code}): {msg}" if msg else f"query failed ({code})"}
+    if isinstance(e, (DriverError, OSError)):
+        return {"error": UNAVAILABLE_ERROR}
+    return {"error": "query failed (internal error)"}
+
+
+async def _plan_with_aliases(q: str, p: dict[str, Any]) -> tuple[str, str | None, dict[str, Any] | None] | dict[str, Any]:
+    """Wrap and plan the query. Name any unnamed RETURN value the server reports.
+
+    Returns (wrapped_query, query_type, plan), or an error dict.
+    """
+    wrapped = guard.wrap(q)
+    columns: list[str] | None = None
+    for _ in range(guard.MAX_ALIAS_FIXES + 1):
+        try:
+            query_type, plan, _cols = await explain(wrapped, p)
+            return wrapped, query_type, plan
+        except Neo4jError as e:
+            offset = guard.alias_error_offset(e.message)
+            if offset is None:
+                raise
+            if columns is None:
+                # The same query without the wrapper gives the column names.
+                _qt, _plan, columns = await explain(q, p)
+            fixed = guard.add_alias(wrapped, offset - len(EXPLAIN_PREFIX), columns)
+            if fixed is None:
+                return {"error": guard.ALIAS_HELP}
+            wrapped = fixed
+    return {"error": guard.ALIAS_HELP}
+
+
+async def _run_checked(q: str, p: dict[str, Any], n: int) -> dict[str, Any]:
+    planned = await _plan_with_aliases(q, p)
+    if isinstance(planned, dict):
+        return planned
+    wrapped, query_type, plan = planned
+    problems = guard.plan_violations(query_type, plan)
+    if problems:
+        logger.info("run_cypher refused at plan check: %s", "; ".join(sorted(set(problems)))[:300])
+        return {"error": guard.GENERIC_REFUSAL}
+    too_big = guard.plan_size_problems(plan, config.RUN_CYPHER_MAX_ESTIMATED_ROWS,
+                                       config.RUN_CYPHER_MAX_SORTED_ROWS, config.RUN_CYPHER_MAX_COLLECTED_ROWS)
+    if too_big:
+        logger.info("run_cypher refused at size check: %s", "; ".join(sorted(set(too_big)))[:300])
+        return {"error": guard.SIZE_REFUSAL.format(rows=int(config.RUN_CYPHER_MAX_ESTIMATED_ROWS),
+                                                   sorted=int(config.RUN_CYPHER_MAX_SORTED_ROWS),
+                                                   collected=int(config.RUN_CYPHER_MAX_COLLECTED_ROWS))}
+    rows, truncated, first_too_large = await read_capped(wrapped, p, n, MAX_RESPONSE_BYTES, _row_bytes)
+    if first_too_large:
+        return {"error": f"The first row is larger than {MAX_RESPONSE_BYTES // 1024} KB. "
+                         "Return fewer or smaller values."}
+    return {
+        "row_count": len(rows),
+        "rows": rows,
+        "truncated": truncated,
+        "note": "read-only result, capped",
+    }
+
+
 async def run_cypher(query: str, params: dict[str, Any] | None = None, limit: int | None = None) -> dict[str, Any]:
     """Run your OWN read-only Cypher and traverse the graph however you like — this
-    is the raw doorway. Writes/admin are rejected; only db.index.vector/fulltext
-    CALLs are allowed; a LIMIT is enforced. See docs/schema.md for every node label,
-    relationship type, and property. (For semantic search use search_corpus — you
-    can't easily pass a 1024-d vector here.)"""
+    is the raw doorway. Limits:
+    - One read-only query that ends in RETURN. Writes, admin commands, LOAD CSV,
+      USE, EXPLAIN and PROFILE are refused. The query runs in a READ session.
+      A trailing semicolon is fine.
+    - Names: name every RETURN value with AS (RETURN g.name AS name). When you
+      do not, the gateway tries to add the names, using the value's own text.
+    - Procedures: only db.index.vector.queryNodes and db.index.fulltext.queryNodes.
+      Functions: only built-in Cypher functions (no plugin functions).
+    - Rows: at most `limit` rows come back (default config.DEFAULT_LIMIT, hard
+      maximum config.MAX_LIMIT). The cap holds even if your query has a larger
+      LIMIT. When more rows exist, `truncated` is true.
+    - Size: at most MAX_RESPONSE_BYTES (256 KB) of JSON. Reading stops at the
+      row that would pass it, and `truncated` is true.
+    - Plan size: a query that the planner expects to read more than
+      config.RUN_CYPHER_MAX_ESTIMATED_ROWS rows, to sort more than
+      config.RUN_CYPHER_MAX_SORTED_ROWS rows, or to collect more than
+      config.RUN_CYPHER_MAX_COLLECTED_ROWS rows into one list (collect(), a
+      COLLECT subquery), is refused before it runs.
+    - Checks: a text check on the query without comments and string literals,
+      then the main gate: the query is planned with EXPLAIN (nothing runs)
+      inside a CALL subquery, and every plan operator, procedure and function
+      must be on an allow-list. Only then does it run.
+    - Time: the database stops the query after config.NEO4J_QUERY_TIMEOUT_SECONDS.
+    - Load: at most config.RUN_CYPHER_MAX_CONCURRENT calls run at once. When all
+      slots are busy for 2 seconds, the call returns a "busy, retry" error.
+    - Scope: this tool reads raw nodes. It does not apply the entity-type default
+      that the entity tools use (search_entities and the like), so rows of
+      every entity type can appear, including nameless ones. Filter in your own
+      Cypher if you need that.
+    See docs/schema.md for every node label, relationship type, and property.
+    (For semantic search use search_corpus — you can't easily pass a 1024-d
+    vector here.)"""
     n = config.clamp_limit(limit)
-    q = query.strip().rstrip(";")
-    for m in _CALL_PROC_RE.finditer(q):
-        if m.group(1).lower() not in _ALLOWED_CALL_PROCS:
-            return {"error": f"CALL {m.group(1)} is not permitted. Only read queries "
-                             "(plus db.index.vector / db.index.fulltext) are allowed."}
-    if "limit" not in q.lower():
-        q = f"{q}\nLIMIT {n}"
     try:
-        rows = await read(q, params or {})  # read() rejects write/admin Cypher
-    except ValueError as e:
+        q = guard.strip_terminator(guard.normalize(query))
+        if not q:
+            return {"error": "query is empty"}
+        guard.check_text(q)
+        p = guard.check_params(params)
+    except guard.QueryRefused as e:
         return {"error": str(e)}
-    except Exception as e:  # surface Cypher syntax/runtime errors to the agent
-        return {"error": f"query failed: {e}"}
-    return {"row_count": len(rows[:n]), "rows": rows[:n], "note": "read-only result, capped"}
+    p[guard.CAP_PARAM] = n + 1  # one extra row tells us whether more exist
+
+    slots = _slots()
+    try:
+        await asyncio.wait_for(slots.acquire(), timeout=config.RUN_CYPHER_SLOT_WAIT_SECONDS)
+    except TimeoutError:
+        return {"error": BUSY_ERROR}
+    try:
+        return await _run_checked(q, p, n)
+    except Exception as e:
+        # Every failure becomes a short, safe message for the caller; the full
+        # error and traceback go to the server log.
+        logger.warning("run_cypher failed: %s", type(e).__name__, exc_info=True)
+        return _public_error(e)
+    finally:
+        slots.release()

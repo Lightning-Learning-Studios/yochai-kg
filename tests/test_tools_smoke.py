@@ -39,6 +39,7 @@ def test_read_cypher_is_allowed(cypher):
 
 def test_all_tools_registered():
     import asyncio
+
     from gateway.server import mcp
 
     tools = asyncio.run(mcp.list_tools())

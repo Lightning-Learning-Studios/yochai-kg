@@ -1,10 +1,15 @@
-# Cypher Cookbook (for self-hosters)
+# Cypher Cookbook
 
-If you run your own copy of the graph, these are read-only queries behind the gateway
-tools — handy for exploration or building your own tools. The hosted gateway does **not**
-accept raw Cypher; this is for direct Neo4j access to your own instance.
+These are read-only queries behind the gateway tools. You can send each one to the hosted
+gateway with the `run_cypher` tool, or run it on your own copy of the graph.
 
-> Set the database to read-only first: `ALTER DATABASE neo4j SET ACCESS READ ONLY;`
+Each block is one query. Every `RETURN` value has a name, given with `AS`. The gateway
+adds missing names when it can, but named values always work. See
+[quickstart-mcp.md](./quickstart-mcp.md#the-free-query-tool-run_cypher) for the limits of
+`run_cypher`.
+
+> If you host your own copy, set the database to read-only first:
+> `ALTER DATABASE neo4j SET ACCESS READ ONLY;`
 
 ### Semantic passage search (what `search_corpus` runs)
 ```cypher
@@ -13,35 +18,42 @@ YIELD node AS su, score AS similarity
 WHERE similarity > 0.40
 MATCH (su)-[:BELONGS_TO]->(t:Text)
 RETURN su.canonical_ref AS ref, t.title AS text, su.english_text AS en, similarity
-ORDER BY similarity DESC;
+ORDER BY similarity DESC
 ```
-`$embedding` is a 1024-d BGE-M3 vector of the query (the gateway computes it via DeepInfra).
+`$embedding` is a 1024-number BGE-M3 vector of the query. The gateway's `search_corpus`
+tool makes it for you. With `run_cypher` you must supply it as a parameter.
 
 ### Exact passage by reference
 ```cypher
 MATCH (tu:TextUnit) WHERE toLower(tu.canonical_id) = 'bavli-berakhot_5_1'
 MATCH (tu)-[:BELONGS_TO]->(t:Text)
-RETURN tu.hebrew_text, tu.english_text, t.title;
+RETURN tu.hebrew_text AS hebrew, tu.english_text AS english, t.title AS title
 ```
 
 ### Concept neighborhood (typed relations)
 ```cypher
 MATCH (c:CanonicalConcept {canonical_id:'cluster_15840'})-[r:CANONICAL_REL]-(nbr:CanonicalConcept)
 WITH nbr, coalesce(r.relationship_type, r.type) AS rel_type, r.confidence AS conf
-RETURN rel_type, nbr.name, conf ORDER BY conf DESC LIMIT 20;
+RETURN rel_type, nbr.name AS neighbor, conf ORDER BY conf DESC LIMIT 20
 ```
 
 ### Prerequisite DAG (learning order)
 ```cypher
 MATCH (p:CanonicalConcept)-[:PREREQUISITE]->(c:CanonicalConcept {canonical_id:'cluster_15840'})
-RETURN p.name, p.difficulty;             // study these first
+RETURN p.name AS name, p.difficulty AS difficulty   // study these first
 ```
 
-### The thematic map
+### The thematic map: galaxies
 ```cypher
-MATCH (g:Galaxy) RETURN g.name, g.great_question, g.constellation_count ORDER BY g.galaxy_id;
+MATCH (g:Galaxy)
+RETURN g.name AS name, g.great_question AS great_question, g.constellation_count AS constellations
+ORDER BY g.galaxy_id
+```
+
+### The thematic map: concepts in one constellation
+```cypher
 MATCH (c:CanonicalConcept)-[:IN_CONSTELLATION]->(con:Constellation {constellation_id:$id})
-RETURN c.name, c.difficulty ORDER BY c.is_keystone DESC;
+RETURN c.name AS name, c.difficulty AS difficulty ORDER BY c.is_keystone DESC
 ```
 
 ### Commentaries on a base text
@@ -49,13 +61,14 @@ RETURN c.name, c.difficulty ORDER BY c.is_keystone DESC;
 MATCH (comm:TextUnit)-[r:CONNECTS_TO {kind:'comments_on'}]->(b:TextUnit)
 WHERE r.base_text_slug = 'bavli-berakhot'
 MATCH (comm)-[:BELONGS_TO]->(t:Text)
-RETURN DISTINCT t.title, comm.english_text LIMIT 20;
+RETURN DISTINCT t.title AS commentary, comm.english_text AS english LIMIT 20
 ```
 
 ### Entities in a passage
 ```cypher
 MATCH (su:SemanticUnit {su_id:$su_id})<-[m:MENTIONED_IN]-(e:Entity)
-RETURN e.entity_type, e.name, e.description ORDER BY m.importance DESC;
+RETURN e.entity_type AS type, e.name AS name, e.description AS description
+ORDER BY m.importance DESC
 ```
 
 See [schema.md](./schema.md) for the full label/relationship/property inventory.
