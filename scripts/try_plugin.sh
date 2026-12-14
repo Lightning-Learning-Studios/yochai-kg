@@ -7,7 +7,7 @@
 #
 # The plugin in this repository points at the production address. This script
 # makes a temporary copy that points at the test server, so you can try the
-# plugin before production exists. It changes no file in the repository.
+# plugin without using production. It changes no file in the repository.
 set -euo pipefail
 
 URL="${YOCHAI_MCP_URL:-https://yochai-plugin-test-production.up.railway.app/mcp}"

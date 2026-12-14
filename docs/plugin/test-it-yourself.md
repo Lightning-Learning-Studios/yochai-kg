@@ -20,7 +20,7 @@ git checkout plugin/yochai-jewish-texts
 scripts/try_plugin.sh
 ```
 
-The script opens Claude Code with the plugin connected to the hosted test server. The plugin in the repository points at the production address, which does not exist yet. The script uses a temporary copy and changes no file.
+The script opens Claude Code with the plugin connected to the hosted test server. The plugin in the repository points at the production address. The script uses a temporary copy and changes no file.
 
 3. Type `/plugin` and check that `yochai-jewish-texts` is in the list.
 4. Ask one of the 10 prompts below.

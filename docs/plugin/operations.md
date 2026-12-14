@@ -11,7 +11,7 @@ This page is for the person who deploys and watches the server behind the plugin
 | Tools | 16 curated, read-only | All graph tools and `run_cypher` |
 | Railway config file | `railway.open.json` | `railway.json` |
 | Test address | `https://yochai-plugin-test-production.up.railway.app` | not applicable |
-| Production address | `https://mcp.yochai.wiki` (planned, not created yet) | `https://yochai-kg-gateway-production.up.railway.app` |
+| Production address | `https://mcp.yochai.wiki` | `https://yochai-kg-gateway-production.up.railway.app` |
 
 The two servers share the code and the Neo4j database. They do not share a process, a connection pool or a rate limit. A problem in one does not stop the other.
 
@@ -36,7 +36,9 @@ python tests/live_open_smoke.py
 
 The script uploads the working tree to the Railway service `yochai-plugin-test`. It changes nothing else.
 
-## Create the production server (one time)
+## Production server setup
+
+The production health endpoint returned `yochai-jewish-texts` on 14 December 2026. Use the steps below only to recreate the service.
 
 1. In the Railway project, add a service from this repository, branch `main`.
 2. In the service settings, set **Railway config file** to `railway.open.json`.
