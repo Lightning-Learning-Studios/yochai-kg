@@ -8,8 +8,9 @@ adds missing names when it can, but named values always work. See
 [quickstart-mcp.md](./quickstart-mcp.md#the-free-query-tool-run_cypher) for the limits of
 `run_cypher`.
 
-> If you host your own copy, set the database to read-only first:
-> `ALTER DATABASE neo4j SET ACCESS READ ONLY;`
+> Make the database read-only first. On Neo4j Enterprise Edition, run
+> `ALTER DATABASE neo4j SET ACCESS READ ONLY;`. On Community Edition, which has no
+> `ALTER DATABASE`, set `server.databases.read_only=neo4j` in `neo4j.conf` and restart.
 
 ### Semantic passage search (what `search_corpus` runs)
 ```cypher
