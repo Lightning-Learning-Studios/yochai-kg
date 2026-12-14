@@ -25,7 +25,7 @@ Get a free key: see the repo README ("Getting an API key").
 
 ## Option B — run it yourself
 
-You'll need a Neo4j server (5.11 or later) that holds a copy of the graph, and a DeepInfra
+You'll need a Neo4j server (5.23 or later) that holds a copy of the graph, and a DeepInfra
 key for query embeddings. The public graph runs on a self-hosted Neo4j 5 Community server,
 and the gateway reaches it with a plain `bolt://` address. The gateway needs only Neo4j's
 built-in vector and full-text indexes. It needs no plugins.

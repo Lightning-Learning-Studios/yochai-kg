@@ -159,7 +159,7 @@ There are **19 curated tools plus `run_cypher` (20 in all)**, all read-only. The
 
 ## Run your own copy
 
-Prefer to run the gateway yourself — for local research, offline work, or to wire into Claude Desktop over stdio? You can, with no hosted key at all. It's a small Python package (`pip install -e .`). You point it at a Neo4j 5.x server that you run and fill with your own copy of the graph; a plain `bolt://` address is enough. We run Neo4j 5 Community Edition. Any server running Neo4j 5.11 or later should work. Full instructions, including the stdio config for Claude Desktop, are in **[docs/quickstart-mcp.md → Option B](./docs/quickstart-mcp.md)**.
+Prefer to run the gateway yourself — for local research, offline work, or to wire into Claude Desktop over stdio? You can, with no hosted key at all. It's a small Python package (`pip install -e .`). You point it at a Neo4j 5.x server that you run and fill with your own copy of the graph; a plain `bolt://` address is enough. We run Neo4j 5 Community Edition. The gateway requires Neo4j 5.23 or later for scoped CALL subqueries. Full instructions, including the stdio config for Claude Desktop, are in **[docs/quickstart-mcp.md → Option B](./docs/quickstart-mcp.md)**.
 
 ## Contributing
 
