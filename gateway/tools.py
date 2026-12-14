@@ -274,14 +274,19 @@ async def get_commentaries_on(reference: str, limit: int | None = None) -> dict[
     return {"reference": reference, "count": len(rows), "commentaries": rows}
 
 
-async def get_entities_in_passage(su_id: str, limit: int | None = None) -> dict[str, Any]:
-    """People, places, themes, concepts, etc. mentioned in a semantic unit."""
+async def get_entities_in_passage(
+    su_id: str, limit: int | None = None, entity_types: list[str] | None = None
+) -> dict[str, Any]:
+    """People, places, themes, concepts, etc. mentioned in a semantic unit.
+    entity_types defaults to ORDINARY_ENTITY_TYPES; pass other types to opt in."""
     n = config.clamp_limit(limit)
     rows = await read(
         "MATCH (su:SemanticUnit {su_id:$id})<-[m:MENTIONED_IN]-(e:Entity) "
+        f"WHERE {_entity_filter('e')} "
         "RETURN e.entity_type AS type, e.name AS name, e.name_hebrew AS name_hebrew, "
         "e.description AS description, m.importance AS importance "
-        "ORDER BY m.importance DESC LIMIT $n", {"id": su_id, "n": n})
+        "ORDER BY coalesce(m.importance, 0) DESC, e.entity_id LIMIT $n",
+        {"id": su_id, "n": n, **_entity_params(entity_types)})
     return {"su_id": su_id, "count": len(rows), "entities": rows}
 
 
@@ -306,25 +311,73 @@ ENTITY_TYPES = [
     "collective", "place",
 ]
 
+# The entity tools return only these types unless a caller asks for others.
+# citation, language_token and argument nodes carry an empty name (their
+# content sits in other fields), so by default they would show as blank rows.
+ORDINARY_ENTITY_TYPES = [
+    "person", "collective", "place", "object", "concept", "value", "theme",
+    "tension", "teaching", "question", "interpretive_claim",
+]
 
-async def search_entities(query: str, entity_type: str | None = None, limit: int | None = None) -> dict[str, Any]:
+
+def resolve_entity_types(entity_types: list[str] | None) -> list[str]:
+    """The entity_type allow-list for a query: the caller's list (lower-cased,
+    de-duplicated), or ORDINARY_ENTITY_TYPES when none is given."""
+    if not entity_types:
+        return list(ORDINARY_ENTITY_TYPES)
+    out: list[str] = []
+    for t in entity_types:
+        t = str(t or "").strip().lower()
+        if t and t not in out:
+            out.append(t)
+    return out or list(ORDINARY_ENTITY_TYPES)
+
+
+def _entity_filter(var: str) -> str:
+    """Cypher predicate shared by the entity tools. Needs $entity_types and
+    $require_name. Merged-away duplicates are always skipped; nameless rows are
+    skipped unless the caller opted in to specific types."""
+    return (
+        f"{var}.entity_type IN $entity_types AND {var}.merged_into IS NULL "
+        f"AND (NOT $require_name OR coalesce({var}.name, '') <> '')"
+    )
+
+
+def _entity_params(entity_types: list[str] | None) -> dict[str, Any]:
+    return {
+        "entity_types": resolve_entity_types(entity_types),
+        "require_name": not any(str(t or "").strip() for t in (entity_types or [])),
+    }
+
+
+async def search_entities(
+    query: str,
+    entity_type: str | None = None,
+    limit: int | None = None,
+    entity_types: list[str] | None = None,
+) -> dict[str, Any]:
     """Search the extraction layer (2.5M entities: people, places, themes, concepts,
     teachings, tensions, questions, …) by name/description. Optionally filter by
-    entity_type (see ENTITY_TYPES). This layer is LLM-extracted — rich evidence,
-    not adjudicated truth."""
+    entity_type, or by a list in entity_types (see ENTITY_TYPES); the default is
+    ORDINARY_ENTITY_TYPES. This layer is LLM-extracted — rich evidence, not
+    adjudicated truth."""
     n = config.clamp_limit(limit)
     words = [w for w in re.findall(r"[\w֐-׿]+", query) if len(w) > 1]
+    # A single entity_type (the original parameter) wins over the list.
+    params = _entity_params([entity_type] if entity_type else entity_types)
 
     async def _run(q: str):
-        cypher = """
-        CALL db.index.fulltext.queryNodes('entity_name_fulltext', $q) YIELD node AS e, score
-        WHERE $etype IS NULL OR e.entity_type = $etype
+        # Bound property reads on common words. Highly selective filters
+        # can return fewer than n hits from this candidate pool.
+        cypher = f"""
+        CALL db.index.fulltext.queryNodes('entity_name_fulltext', $q, {{limit: $pool}}) YIELD node AS e, score
+        WHERE {_entity_filter('e')}
         RETURN e.entity_id AS entity_id, e.name AS name, e.name_hebrew AS name_hebrew,
                e.entity_type AS entity_type, e.description AS description,
                e.domain AS domain, e.text_slug AS text_slug, score
-        ORDER BY score DESC LIMIT $n
+        ORDER BY score DESC, entity_id LIMIT $n
         """
-        return await read(cypher, {"q": q, "etype": entity_type, "n": n})
+        return await read(cypher, {"q": q, "n": n, "pool": max(300, 10 * n), **params})
 
     # Require ALL terms first (precise name match, e.g. "Rabbi Akiva" → Rabbi Akiva,
     # not any "Rabbi …"); fall back to OR if that's too strict to return anything.
@@ -336,18 +389,28 @@ async def search_entities(query: str, entity_type: str | None = None, limit: int
     return {"query": query, "entity_type": entity_type, "count": len(rows), "entities": rows}
 
 
-async def get_related_entities(entity_id: str, rel_types: list[str] | None = None, limit: int | None = None) -> dict[str, Any]:
+async def get_related_entities(
+    entity_id: str,
+    rel_types: list[str] | None = None,
+    limit: int | None = None,
+    entity_types: list[str] | None = None,
+) -> dict[str, Any]:
     """Entity-to-entity relationships discovered within texts. rel_types filters on:
-    DEVELOPS, CONTRADICTS, EXEMPLIFIES, APPLIES_TO, CONTEXTUALIZES, EQUIVALENT."""
+    DEVELOPS, CONTRADICTS, EXEMPLIFIES, APPLIES_TO, CONTEXTUALIZES, EQUIVALENT.
+    entity_types filters the related entities; default ORDINARY_ENTITY_TYPES."""
     n = config.clamp_limit(limit)
-    cypher = """
-    MATCH (e:Entity {entity_id: $id})-[r:DEVELOPS|CONTRADICTS|EXEMPLIFIES|APPLIES_TO|CONTEXTUALIZES|EQUIVALENT]-(o:Entity)
-    WHERE $rel_types IS NULL OR type(r) IN $rel_types
+    cypher = f"""
+    MATCH (e0:Entity {{entity_id: $id}})
+    OPTIONAL MATCH (s:Entity {{entity_id: e0.merged_into}})
+    WITH coalesce(s, e0) AS e
+    MATCH (e)-[r:DEVELOPS|CONTRADICTS|EXEMPLIFIES|APPLIES_TO|CONTEXTUALIZES|EQUIVALENT]-(o:Entity)
+    WHERE ($rel_types IS NULL OR type(r) IN $rel_types)
+      AND {_entity_filter('o')}
     RETURN o.entity_id AS entity_id, o.name AS name, o.entity_type AS entity_type,
            type(r) AS relationship, r.confidence AS confidence, r.evidence_count AS evidence_count
-    ORDER BY r.confidence DESC LIMIT $n
+    ORDER BY coalesce(r.confidence, 0) DESC, entity_id, relationship LIMIT $n
     """
-    rows = await read(cypher, {"id": entity_id, "rel_types": rel_types, "n": n})
+    rows = await read(cypher, {"id": entity_id, "rel_types": rel_types, "n": n, **_entity_params(entity_types)})
     return {"entity_id": entity_id, "count": len(rows), "related": rows}
 
 
