@@ -346,7 +346,7 @@ def _entity_filter(var: str) -> str:
 def _entity_params(entity_types: list[str] | None) -> dict[str, Any]:
     return {
         "entity_types": resolve_entity_types(entity_types),
-        "require_name": not entity_types,
+        "require_name": not any(str(t or "").strip() for t in (entity_types or [])),
     }
 
 
@@ -367,17 +367,17 @@ async def search_entities(
     params = _entity_params([entity_type] if entity_type else entity_types)
 
     async def _run(q: str):
-        # The full-text index cannot filter by type, but queryNodes returns every
-        # match, so filtering in WHERE before ORDER BY/LIMIT loses nothing.
+        # Bound property reads on common words. Highly selective filters
+        # can return fewer than n hits from this candidate pool.
         cypher = f"""
-        CALL db.index.fulltext.queryNodes('entity_name_fulltext', $q) YIELD node AS e, score
+        CALL db.index.fulltext.queryNodes('entity_name_fulltext', $q, {{limit: $pool}}) YIELD node AS e, score
         WHERE {_entity_filter('e')}
         RETURN e.entity_id AS entity_id, e.name AS name, e.name_hebrew AS name_hebrew,
                e.entity_type AS entity_type, e.description AS description,
                e.domain AS domain, e.text_slug AS text_slug, score
         ORDER BY score DESC, entity_id LIMIT $n
         """
-        return await read(cypher, {"q": q, "n": n, **params})
+        return await read(cypher, {"q": q, "n": n, "pool": max(300, 10 * n), **params})
 
     # Require ALL terms first (precise name match, e.g. "Rabbi Akiva" → Rabbi Akiva,
     # not any "Rabbi …"); fall back to OR if that's too strict to return anything.
@@ -400,7 +400,10 @@ async def get_related_entities(
     entity_types filters the related entities; default ORDINARY_ENTITY_TYPES."""
     n = config.clamp_limit(limit)
     cypher = f"""
-    MATCH (e:Entity {{entity_id: $id}})-[r:DEVELOPS|CONTRADICTS|EXEMPLIFIES|APPLIES_TO|CONTEXTUALIZES|EQUIVALENT]-(o:Entity)
+    MATCH (e0:Entity {{entity_id: $id}})
+    OPTIONAL MATCH (s:Entity {{entity_id: e0.merged_into}})
+    WITH coalesce(s, e0) AS e
+    MATCH (e)-[r:DEVELOPS|CONTRADICTS|EXEMPLIFIES|APPLIES_TO|CONTEXTUALIZES|EQUIVALENT]-(o:Entity)
     WHERE ($rel_types IS NULL OR type(r) IN $rel_types)
       AND {_entity_filter('o')}
     RETURN o.entity_id AS entity_id, o.name AS name, o.entity_type AS entity_type,

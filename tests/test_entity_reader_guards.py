@@ -106,7 +106,8 @@ async def test_get_entities_in_passage_cypher(passage_read):
 async def test_search_entities_cypher(search_read):
     await tools.search_entities("Rabbi Akiva")
     cypher, params = search_read.calls[0]
-    assert "queryNodes('entity_name_fulltext', $q)" in cypher
+    assert "queryNodes('entity_name_fulltext', $q, {limit: $pool})" in cypher
+    assert params["pool"] == max(300, 10 * params["n"])
     _assert_guarded(cypher, "e")
     assert "ORDER BY score DESC, entity_id" in cypher
     assert params["entity_types"] == tools.ORDINARY_ENTITY_TYPES
@@ -117,6 +118,8 @@ async def test_get_related_entities_cypher(related_read):
     await tools.get_related_entities("e-x", rel_types=["DEVELOPS"])
     cypher, params = related_read.calls[0]
     _assert_guarded(cypher, "o")
+    assert "entity_id: e0.merged_into" in cypher
+    assert "WITH coalesce(s, e0) AS e" in cypher
     assert "($rel_types IS NULL OR type(r) IN $rel_types)" in cypher
     assert "ORDER BY coalesce(r.confidence, 0) DESC, entity_id, relationship" in cypher
     assert params["rel_types"] == ["DEVELOPS"]
@@ -174,3 +177,7 @@ async def test_limit_is_still_clamped(passage_read):
     await tools.get_entities_in_passage("su", limit=9999)
     _, params = passage_read.calls[0]
     assert params["n"] == tools.config.MAX_LIMIT
+
+
+def test_blank_type_list_keeps_default_name_requirement():
+    assert tools._entity_params(["  "]) == tools._entity_params(None)
