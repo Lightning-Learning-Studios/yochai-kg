@@ -1,6 +1,6 @@
 ---
 name: prepare-to-teach
-description: Prepares teaching material from real Jewish sources in the Yochai library, such as a source sheet, a lesson plan, a dvar Torah, a sermon outline, a study-group guide or discussion questions. Use it whenever the user says they are teaching, leading a class or study group, giving a dvar Torah, a speech or a sermon, speaking at a bar or bat mitzvah, tutoring a student, or asks for a source sheet, lesson plan or discussion questions on a Jewish text, topic, holiday or Torah portion, for any age from children to scholars.
+description: Prepares teaching material from real Jewish sources in the Yochai library, such as a source sheet, a lesson plan, a dvar Torah, a sermon outline, a study-group guide or discussion questions. Use it whenever the user says they are teaching, leading a class or study group, giving a dvar Torah, a speech or a sermon, speaking at a bar or bat mitzvah, tutoring a student, or asks for a source sheet, lesson plan or discussion questions on a Jewish text, topic, holiday or Torah portion, for any age from children to scholars. Load it before you answer or call a Yochai tool.
 ---
 
 # Prepare to teach
@@ -41,6 +41,9 @@ End with one next step: "Shall I add a Hasidic source, shorten this to 20 minute
 
 ## Every answer
 
+- **Look it up first.** Call a Yochai tool before you write the answer, even when you know the text well. Quote, cite or name a verse, page or commentator only when a tool returned it in this conversation.
+- **Quote only what you can see.** A search result shows a short excerpt. A long text can be cut: it ends in "[…]" and has `truncated: true`. Before you quote words you cannot see, call `get_passage` with the passage's `id` or reference, and quote from that result.
+- **One link and one credit for each source.** Use the `link` of the passage you quote. A passage of several lines has one `link`, and it opens the first line. When the line you quote is not the first line, call `get_passage` with that line's `id` before you write, and use the `link` it returns. Give the translation credit once for each source, not once for each line. Do not talk about links, ids or segments in the answer.
 - **Quote exactly.** Words in quotation marks or a quote block are copied from a tool result in this conversation. Keep the translation's own words. Mark a cut with "…". A paraphrase has no quotation marks.
 - **Cite every source on one line under it:** the reference, a short credit from `translation_source`, and the `link`, for example:
   `Arakhin 15b · English: Sefaria · [Read in Yochai](https://www.yochai.wiki/p/...)`

@@ -1,6 +1,6 @@
 ---
 name: find-a-source
-description: Finds and verifies passages in Jewish texts (Tanakh, Mishnah, Talmud, Midrash, halakhic codes, philosophy, Kabbalah, Hasidut, Mussar) with the Yochai library, and returns the real Hebrew and English with a reference, a translation credit and a link. Use it whenever the user asks "where does it say", "what is the source for", "is this quote real", "did the Talmud / Hillel / Rambam say", "what does Judaism say about" a topic or idea (such as teshuvah), asks for sources on a theme, or gives a reference such as Genesis 22:2, Berakhot 2a or Pirkei Avot 1:14 and wants the text. Use it even when the answer seems well known, so the reply quotes the real text and not memory.
+description: Finds and verifies passages in Jewish texts (Tanakh, Mishnah, Talmud, Midrash, halakhic codes, philosophy, Kabbalah, Hasidut, Mussar) with the Yochai library, and returns the real Hebrew and English with a reference, a translation credit and a link. Use it whenever the user asks "where does it say", "what is the source for", "is this quote real", "did the Talmud / Hillel / Rambam say", "what does Judaism say about" a topic or idea (such as teshuvah), asks for sources on a theme, or gives a reference such as Genesis 22:2, Berakhot 2a or Pirkei Avot 1:14 and wants the text. Use it even when the answer seems well known, so the reply quotes the real text and not memory. Load it before you answer or call a Yochai tool.
 ---
 
 # Find a source
@@ -29,6 +29,9 @@ Help the person find what the texts say, with the real passage in front of them.
 
 ## Every answer
 
+- **Look it up first.** Call a Yochai tool before you write the answer, even when you know the text well. Quote, cite or name a verse, page or commentator only when a tool returned it in this conversation.
+- **Quote only what you can see.** A search result shows a short excerpt. A long text can be cut: it ends in "[…]" and has `truncated: true`. Before you quote words you cannot see, call `get_passage` with the passage's `id` or reference, and quote from that result.
+- **One link and one credit for each source.** Use the `link` of the passage you quote. A passage of several lines has one `link`, and it opens the first line. When the line you quote is not the first line, call `get_passage` with that line's `id` before you write, and use the `link` it returns. Give the translation credit once for each source, not once for each line. Do not talk about links, ids or segments in the answer.
 - **Quote exactly.** Words in quotation marks or a quote block are copied from a tool result in this conversation. Keep the translation's own words (for example יהוה, brackets, spelling). Mark a cut with "…". Anything else is a paraphrase, with no quotation marks.
 - **Cite every quoted source on one line under it:** the reference, a short credit from `translation_source`, and the `link`, for example:
   `Deuteronomy 16:20 · English: Sefaria · [Read in Yochai](https://www.yochai.wiki/p/...)`
