@@ -665,7 +665,7 @@ async def get_passage(reference: str) -> M.PassageResult:
         cut = continue_from is not None or any(s.truncated for s in segments)
         link, source = segments[0].link, segments[0].translation_source
         for seg in segments:               # say the shared facts once, not on every verse
-            seg.text_title = seg.author = seg.category = seg.era = seg.link = None
+            seg.text_title = seg.author = seg.category = seg.era = None   # each line keeps its own link
             if seg.translation_source == source:
                 seg.translation_source = None
         return M.PassageResult(
@@ -1180,9 +1180,17 @@ def reload_shelf(sources=None) -> int:
     return len(_skills)
 
 
+def _shorten(text: str, cap: int) -> str:
+    """Cut at a word boundary and mark the cut."""
+    text = (text or "").strip()
+    if len(text) <= cap:
+        return text
+    return text[:cap].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+
+
 async def list_skills() -> M.ListSkillsResult:
     skills = _shelf()
-    entries = [M.SkillEntry(name=s.name, kind=s.kind, description=s.description[:400], author=s.author or None)
+    entries = [M.SkillEntry(name=s.name, kind=s.kind, description=_shorten(s.description, 700), author=s.author or None)
                for s in sorted(skills.values(), key=lambda s: (s.kind != "core", s.name))]
     return M.ListSkillsResult(count=len(entries), skills=entries,
                               message=None if entries else "The skill shelf is empty right now.")

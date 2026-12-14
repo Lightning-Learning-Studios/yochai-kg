@@ -209,3 +209,9 @@ def test_links_and_labels():
     assert T._pretty_id("bereishit_22_2", catalog) == "Genesis 22:2"
     assert T._window_label([{"id": "bereishit_22_3"}, {"id": "bereishit_22_6"}], catalog) == "Genesis 22:3-6"
     assert T._window_label([{"id": "bavli-shabbat_253_13"}, {"id": "bavli-shabbat_253_15"}], catalog) == "Shabbat 127a"
+
+
+def test_shorten_cuts_at_a_word_and_marks_the_cut():
+    assert T._shorten("short text", 50) == "short text"
+    out = T._shorten("one two three four five", 12)
+    assert out == "one two…"

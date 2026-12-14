@@ -136,3 +136,10 @@ def test_key_helpers():
     assert normalize_key("  Me'or  Einayim ") == "meor-einayim"
     assert skeleton("berachos") == skeleton("berakhot")
     assert skeleton("kiddushin") == skeleton("kidushin")
+
+
+def test_one_line_of_a_talmud_page(catalog):
+    ref = catalog.parse("Berakhot 3a:2")
+    assert (ref.kind, ref.canonical_id) == ("id", "bavli-berakhot_5_2")
+    ref = catalog.parse("Berakhot 3b.4")
+    assert ref.canonical_id == "bavli-berakhot_6_4"
