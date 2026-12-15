@@ -46,7 +46,7 @@
     },
     {
       "name": "get_passage",
-      "description": "Use this when the user names a specific verse, chapter, Mishnah or Talmud page and wants to read or check it. Returns the exact text in Hebrew and English with a link. Accepts a single verse, a range such as 'Genesis 22:1-19', a whole chapter, or a Talmud page.",
+      "description": "Use this when the user names a specific verse, chapter, Mishnah or Talmud page and wants to read or check it. Returns the exact text in Hebrew and English with a link. Accepts a single verse, a range such as 'Genesis 22:1-19', a whole chapter, or a Talmud page. When you cite the passage, use the link in the result and name its translation. Do not write a link from memory.",
       "inputSchema": {
         "properties": {
           "reference": {
@@ -431,7 +431,7 @@
     },
     {
       "name": "get_jewish_calendar",
-      "description": "Use this when the user asks about this week's Torah portion, today's Daf Yomi page, the Hebrew date or an upcoming holiday. Returns all four for the given date, with references that get_passage accepts.",
+      "description": "Use this when the user asks about this week's Torah portion, today's Daf Yomi page, the Hebrew date or an upcoming holiday. Returns all four for the given date, with references that get_passage accepts and a link to the start of the portion and of the page.",
       "inputSchema": {
         "properties": {
           "date": {

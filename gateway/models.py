@@ -34,7 +34,7 @@ class Passage(BaseModel):
     hebrew: str | None = Field(None, description="Original text, Hebrew or Aramaic.")
     english: str | None = None
     translation_source: str | None = Field(None, description="Where the English came from. Show it with the quote.")
-    link: str | None = Field(None, description="Opens this passage in the Yochai reader.")
+    link: str | None = Field(None, description="Opens this passage in the Yochai reader. Cite the passage with this link.")
     relevance: float | None = Field(None, description="Search similarity from 0 to 1. Absent for exact lookups.")
     truncated: bool = Field(False, description="True when the text was cut to fit the length cap.")
 
@@ -247,6 +247,7 @@ class TorahPortion(BaseModel):
     first_verse: str
     book: str
     double_portion: bool = False
+    link: str | None = Field(None, description="Opens the first verse of the portion in the Yochai reader.")
 
 
 class DafYomi(BaseModel):
@@ -256,6 +257,7 @@ class DafYomi(BaseModel):
     cycle: int
     reference: str | None = Field(None, description="Pass this to get_passage. Absent when the tractate is not in the library.")
     in_library: bool
+    link: str | None = Field(None, description="Opens the start of the page in the Yochai reader.")
 
 
 class Holiday(BaseModel):

@@ -1163,7 +1163,28 @@ async def get_study_path(text: str, start: int | None = None, limit: int | None 
 async def get_jewish_calendar(date: str | None = None, israel: bool | None = None) -> M.CalendarResult:
     day = jcalendar.parse_date(date)
     data = jcalendar.calendar_for(day, israel=bool(israel))
-    return M.CalendarResult.model_validate(data)
+    result = M.CalendarResult.model_validate(data)
+    try:
+        catalog = await get_catalog()
+    except Exception:  # noqa: BLE001 - the dates still answer
+        return result
+    if result.torah_portion:
+        result.torah_portion.link = _start_link(result.torah_portion.first_verse, catalog)
+    if result.daf_yomi and result.daf_yomi.reference:
+        result.daf_yomi.link = _start_link(result.daf_yomi.reference, catalog)
+    return result
+
+
+def _start_link(reference: str, catalog: Catalog) -> str | None:
+    """The reader link for a verse, or for the first line of a Talmud page."""
+    ref = catalog.parse(reference)
+    if ref.kind == "id":
+        return link_for(ref.canonical_id)
+    if ref.kind == "verse":
+        return link_for(f"{ref.slug}_{ref.chapter}_{ref.verse}")
+    if ref.kind == "daf":
+        return link_for(f"{ref.slug}_{ref.chapter}_1")
+    return None
 
 
 # --- 15 and 16. the skill shelf ---------------------------------------------------
