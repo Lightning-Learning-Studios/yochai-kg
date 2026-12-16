@@ -1,5 +1,7 @@
 # Primary source retrieval, 16 December 2026
 
+This page records the earlier comparison through commit `0d8ded9`. See the [100-question evaluation](search-100.md) for the next revision.
+
 The revised search found 22 of 24 target sources in the first six results on the original questions. It found 7 of 12 on a separate set. The previous version of PR 17 found 13 and 5, respectively. All previous hits stayed in the first six. Both negative controls remained empty.
 
 | Set | Public service | PR 17 at `8ee816f` | Revised PR |
@@ -18,7 +20,7 @@ The test checks the specified primary reference, including verse ranges that con
 
 ## Method
 
-Run these commands from the repository root with the gateway requirements installed. The public endpoint must still serve the original search.
+To reproduce this historical run, check out `0d8ded9` and run these commands from the repository root with the gateway requirements installed. The public endpoint must still serve the original search.
 
 ```sh
 python -m scripts.search_bench
