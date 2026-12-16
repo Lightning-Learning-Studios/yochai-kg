@@ -1,0 +1,101 @@
+id	primary	expanded	reranked	dense	reranked_expanded	primary_ms	expanded_ms	reranked_ms	dense_ms	reranked_expanded_ms	returned_refs
+1	0	0	1	0	1	1.79	33.67	155.08	20.42	182.61	Genesis 1:31 | Chagigah 12a | Genesis 1:25 | Psalms 27:14 | Pesachim 54a | Genesis 1:4
+2	2	2	1	2	1	4.16	13.43	121.03	33.21	119.49	Genesis 2:7 | Job 27:3 | Lamentations 4:20 | Bekhorot 46b | Genesis 7:22 | Berakhot 14a
+3	1	1	1	1	1	2.07	20.16	134.17	18.59	158.7	Genesis 3:6 | Nedarim 47b | Leviticus 19:23 | Mishnah Kiddushin 2:9 | Genesis 3:2 | Yoma 81b
+4	3	3	3	3	3	1.65	10.43	138.49	17.96	125.9	Sanhedrin 108a | Eruvin 18b | Genesis 6:9 | Pirkei Avot 5:2 | Genesis 7:1 | Avodah Zarah 6a
+5	3	3	1	1	1	1.31	13.82	57.81	10.79	96.0	Genesis 11:4 | Sanhedrin 109a | Avodah Zarah 53b | Mishnah Yoma 6:8 | Genesis 28:12 | Judges 9:52
+6	0	0	4	5	4	1.13	16.17	63.17	14.36	85.58	Exodus 32:13 | Shabbat 156a | Berakhot 10b | Genesis 15:5 | Psalms 147:4 | Sanhedrin 39a
+7	1	1	1	1	1	2.5	14.38	68.3	16.69	82.75	Genesis 19:26 | Berakhot 54b | Niddah 70b | II Kings 10:27 | Genesis 31:45 | Genesis 35:14
+8	2	2	1	1	1	2.24	13.23	74.62	20.02	96.09	Genesis 25:34 | Berakhot 7b | Genesis 27:36 | Sotah 13a | Genesis 25:29 | Genesis 27:19
+9	0	0	6	0	6	3.31	18.59	100.07	33.54	103.44	Chullin 101b | Chullin 92a | Genesis 35:10 | Berakhot 13a | Chullin 91a | Genesis 32:29
+10	6	0	1	2	1	1.34	11.78	90.61	13.37	91.12	Genesis 50:20 | Shabbat 149b | Micah 3:2 | Psalms 38:21 | Joshua 23:15 | Berakhot 33a
+11	4	5	1	2	1	20.91	8.49	179.83	76.79	185.54	Exodus 1:17 | Exodus 1:18 | Sotah 11b | Exodus 1:19 | Exodus 1:22 | Exodus 8:28
+12	2	1	1	1	1	2.03	25.2	144.2	17.98	105.23	Exodus 3:2 | Shabbat 67a | Mishnah Menachot 2:5 | Exodus 3:3 | Zevachim 31a | Zevachim 31b
+13	1	1	1	1	1	1.79	45.41	177.07	15.37	139.54	Exodus 4:10 | Sanhedrin 111a | Sanhedrin 111b | Exodus 6:30 | Numbers 27:15 | Exodus 6:12
+14	1	1	1	1	1	2.42	208.65	189.59	38.11	340.27	Exodus 12:13 | Leviticus 14:35 | Leviticus 14:37 | Bava Batra 164b | Mishnah Negaim 12:5 | Leviticus 14:44
+15	2	1	1	1	1	2.38	37.82	188.71	49.89	187.75	Exodus 15:20 | Sotah 12b | I Samuel 18:6 | Mishnah Sukkah 5:4 | Sotah 12a | Exodus 15:21
+16	0	0	0	0	0	4.67	54.86	265.1	39.37	197.35	Exodus 18:5 | Exodus 18:2 | Exodus 18:1 | Sanhedrin 16b | Mishnah Sanhedrin 1:6 | Exodus 18:12
+17	3	3	2	3	2	1.14	12.96	96.09	16.95	83.92	Ketubot 105a | Exodus 23:8 | Deuteronomy 16:19 | Mishnah Peah 8:9 | Isaiah 33:15 | Ketubot 105b
+18	0	0	0	0	0	1.56	21.49	152.19	14.09	158.38	Chagigah 7a | Eruvin 17b | Bava Metzia 14b | Mishnah Oholot 18:3 | Exodus 22:4 | Nedarim 6b
+19	1	1	1	2	1	13.37	31.36	110.55	24.91	181.15	Leviticus 19:34 | Deuteronomy 10:19 | Exodus 23:9 | Bava Metzia 59b | Exodus 22:20 | Deuteronomy 23:8
+20	0	0	1	2	1	1.94	7.51	142.25	27.58	80.57	Leviticus 25:23 | Leviticus 25:34 | Bava Metzia 109a | Mishnah Ketubot 8:5 | Arakhin 28a | Leviticus 27:20
+21	1	1	1	1	1	3.15	29.92	58.23	13.09	125.3	Numbers 12:3 | Nedarim 38a | Pirkei Avot 5:18 | Exodus 10:3 | Sanhedrin 111a | Sotah 40a
+22	2	2	1	2	1	1.85	38.79	75.72	11.44	128.44	Numbers 13:33 | Sotah 35a | Mishnah Chullin 3:7 | Shabbat 77b | Psalms 105:34 | Chullin 59a
+23	6	4	1	2	1	2.18	39.03	207.12	150.3	135.75	Numbers 20:11 | Numbers 20:10 | Exodus 17:6 | Bava Metzia 86b | Berakhot 54b | Numbers 17:21
+24	0	0	2	1	2	1.86	79.93	171.59	12.87	147.41	Joshua 22:28 | Deuteronomy 4:9 | Proverbs 17:6 | Yevamot 62b | Sanhedrin 30a | I Kings 13:25
+25	3	3	2	4	2	23.67	33.21	114.4	39.4	133.89	Berakhot 33b | Deuteronomy 10:12 | Megillah 25a | Niddah 16b | Shabbat 31b | Berakhot 6b
+26	1	1	2	2	2	2.14	10.41	164.81	40.89	186.03	Chullin 136a | Deuteronomy 22:8 | Moed Katan 11a | Mishnah Moed Katan 1:10 | Bava Batra 64a | Bava Kamma 51a
+27	2	2	1	1	1	8.87	37.51	78.97	23.58	169.31	Deuteronomy 34:10 | Rosh Hashanah 21b | Exodus 34:29 | Exodus 34:35 | Berakhot 63b | Exodus 3:6
+28	0	0	0	0	0	2.03	24.85	257.24	21.64	232.72	II Samuel 7:25 | I Samuel 25:28 | I Chronicles 17:23 | I Samuel 7:3 | Kiddushin 40a | Psalms 122:9
+29	0	0	1	3	1	2.27	18.66	201.41	144.49	104.27	I Samuel 16:7 | Psalms 53:3 | Sanhedrin 106b | Shabbat 153a | Mishnah Megillah 4:7 | Chagigah 16a
+30	2	2	1	1	1	2.36	17.86	151.46	14.21	86.32	I Kings 3:9 | Shabbat 56b | I Kings 11:6 | Sotah 47b | II Chronicles 1:11 | II Chronicles 7:10
+31	1	1	1	1	1	1.85	17.34	97.44	26.33	124.6	Isaiah 1:17 | Zechariah 7:10 | Ketubot 96b | Mishnah Gittin 4:3 | Gittin 34b | Ketubot 43a
+32	2	2	1	1	1	2.31	12.8	91.98	13.58	108.26	Isaiah 58:7 | Bava Batra 10a | Mishnah Taanit 2:9 | Bava Batra 9a | Bava Batra 9b | I Samuel 2:5
+33	1	1	1	1	1	2.69	12.54	92.82	18.62	116.63	Jeremiah 29:7 | Makkot 12b | Zevachim 117a | Mishnah Makkot 2:8 | Makkot 10a | II Samuel 20:19
+34	2	2	1	1	1	5.79	56.29	133.49	19.28	181.9	Ezekiel 36:26 | Ezekiel 11:19 | Berakhot 32a | Mishnah Sheviit 3:6 | Sukkah 52a | Sukkah 52b
+35	0	0	0	5	0	3.33	10.61	125.44	27.02	74.48	Taanit 16a | Shabbat 128b | Keritot 6b | Jonah 3:3 | Megillah 25a | Sanhedrin 92a
+36	1	1	1	1	1	3.35	74.44	102.96	16.49	233.79	Psalms 1:3 | Jeremiah 17:8 | Avodah Zarah 19b | Mishnah Kilayim 6:5 | Ezekiel 47:12 | Ezekiel 31:4
+37	2	2	1	1	1	2.37	45.28	114.75	14.98	164.56	Psalms 34:15 | Avodah Zarah 19b | Kiddushin 40a | Yevamot 109a | Amos 5:14 | Proverbs 11:27
+38	5	1	1	1	1	4.03	8.33	108.59	25.97	97.36	Proverbs 6:6 | Proverbs 26:16 | Eruvin 100b | Chullin 57b | Mishnah Maasrot 5:7 | Proverbs 10:13
+39	3	3	2	3	2	2.41	18.81	74.98	13.9	90.71	Berakhot 60b | Job 1:21 | Bava Batra 16a | I Samuel 21:7 | II Chronicles 12:9 | Isaiah 52:5
+40	0	0	1	2	1	3.21	15.86	149.76	17.78	240.83	Ecclesiastes 12:13 | Berakhot 6b | Beitzah 27a | Berakhot 22a | Avodah Zarah 72a | Rosh Hashanah 29b
+41	1	1	1	1	1	2.19	4.4	3.78	3.77	4.4	Genesis 2:24 | Sanhedrin 58a | Sanhedrin 85b | Bava Metzia 94b | Shevuot 27a | Chullin 78b
+42	1	1	1	1	1	2.61	3.37	3.89	3.89	3.37	Genesis 28:17 | Psalms 96:4 | Jeremiah 28:3 | Genesis 35:15 | Sanhedrin 6b | Genesis 32:3
+43	2	2	2	2	2	0.91	3.13	1.4	1.39	3.13	Psalms 118:14 | Exodus 15:2 | Isaiah 12:2 | Psalms 118:21 | Job 13:16 | II Samuel 10:11
+44	1	1	1	1	1	2.63	2.89	3.6	3.59	2.9	Leviticus 25:36 | Bava Metzia 71a | Arakhin 30b | Bava Metzia 61b | Kiddushin 20a | Bava Kamma 112a
+45	1	1	1	1	1	1.49	3.66	2.96	2.96	3.67	Numbers 14:18 | Psalms 103:8 | Psalms 86:15 | Exodus 34:7 | Exodus 34:6 | Joel 2:13
+46	1	1	1	1	1	2.23	3.22	3.47	3.47	3.22	Deuteronomy 6:5 | Sanhedrin 74a | Berakhot 54a | Berakhot 61b | Deuteronomy 30:6 | Deuteronomy 4:29
+47	1	1	1	1	1	0.69	1.53	1.27	1.26	1.53	Isaiah 40:1 | Bava Metzia 75a | Hosea 2:25 | Pesachim 87b | Hosea 2:1 | Shabbat 150a
+48	1	1	1	1	1	1.59	11.98	2.69	2.69	11.98	Psalms 133:1 | Keritot 5b | Horayot 12a | Psalms 49:3 | Psalms 135:3 | Psalms 147:1
+49	1	1	1	1	1	25.92	2.51	28.69	28.6	2.51	Proverbs 31:10 | Proverbs 12:4 | Bava Metzia 70a | Ruth 3:11 | Proverbs 20:6 | Sotah 4b
+50	2	2	2	2	2	4.2	2.86	5.41	5.41	2.86	Sotah 21a | Song of Songs 8:7 | Bekhorot 44b | Ezekiel 32:13 | Numbers 20:11 | Taanit 19b
+51	1	1	1	1	1	1.71	35.09	82.08	13.1	131.56	Berakhot 3a | Bava Metzia 85b | Mishnah Eduyot 8:7 | I Kings 18:14 | Sanhedrin 113b | Menachot 98a
+52	1	1	1	1	1	1.9	22.36	188.6	30.74	123.16	Berakhot 7a | Pirkei Avot 2:13 | Psalms 4:2 | Berakhot 16b | Berakhot 10a | Taanit 16a
+53	1	1	1	1	1	1.81	13.28	72.56	19.68	88.8	Berakhot 8a | Eruvin 4b | Ezekiel 41:5 | Mishnah Middot 2:1 | Eruvin 18b | Menachot 97a
+54	1	1	1	1	1	4.34	63.98	152.81	19.68	175.68	Berakhot 26b | Taanit 26a | Mishnah Taanit 4:2 | I Chronicles 23:31 | Mishnah Yoma 2:5 | Menachot 65a
+55	1	1	1	1	1	1.29	12.96	66.39	10.67	89.78	Berakhot 55b | Berakhot 56a | Genesis 41:12 | Berakhot 56b | Genesis 40:8 | Berakhot 57b
+56	0	0	0	0	0	5.15	18.37	138.32	24.27	147.55	Moed Katan 24a | Moed Katan 26b | Moed Katan 22b | Deuteronomy 23:1 | Mishnah Nedarim 7:3 | Nedarim 87a
+57	1	1	1	1	1	2.25	7.14	161.49	17.27	72.42	Shabbat 33b | Bava Metzia 85a | Mishnah Yevamot 16:4 | Judges 9:5 | Bava Metzia 84b | Kiddushin 33a
+58	1	1	1	1	1	4.37	17.51	97.39	17.77	111.74	Shabbat 54b | Bava Batra 36a | Shabbat 55a | I Samuel 25:39 | Ezekiel 28:15 | Psalms 58:3
+59	2	1	1	0	1	1.57	6.13	175.39	13.22	215.68	Shabbat 133b | Sukkah 33a | Sukkah 11b | Menachot 27a | Mishnah Sukkah 4:1 | Sukkah 31a
+60	1	1	1	1	1	4.3	132.88	148.18	58.84	299.08	Eruvin 54b | Pirkei Avot 4:12 | Bava Metzia 31a | Menachot 76a | Taanit 8a | Sotah 46b
+61	2	1	1	2	1	3.49	55.49	146.57	15.52	181.34	Pesachim 10b | Pesachim 9b | I Kings 13:19 | Mishnah Negaim 13:9 | Pesachim 10a | Pesachim 74b
+62	1	1	1	1	1	2.7	9.73	97.04	28.43	131.31	Pesachim 116b | Mishnah Pesachim 10:5 | Joshua 5:5 | Numbers 22:11 | Judges 19:30 | Haggai 2:5
+63	1	1	1	1	1	6.43	20.57	89.62	18.6	100.89	Yoma 35b | Gittin 68a | Mishnah Oholot 15:8 | Chullin 86b | Berakhot 43b | Shabbat 116b
+64	3	0	1	0	6	2.61	35.84	144.68	61.95	257.62	Yoma 83a | Yoma 80b | Chullin 120a | Berakhot 36b | Keritot 7a | Yoma 81b
+65	2	2	1	1	1	4.53	154.65	162.26	41.81	292.04	Sukkah 28a | Bava Batra 10a | Sukkah 32b | Bava Batra 134a | Pirkei Avot 2:8 | Gittin 56a
+66	1	1	1	1	1	2.33	12.31	76.09	18.94	136.52	Taanit 21a | Sotah 34b | Avodah Zarah 7b | Mishnah Ketubot 1:8 | Sanhedrin 109a | Keritot 5b
+67	1	1	1	1	1	2.25	52.65	111.04	37.89	246.58	Megillah 13a | Esther 2:7 | Megillah 10b | Sanhedrin 93a | Megillah 15a | Megillah 14b
+68	1	2	1	1	1	4.35	17.34	138.45	19.94	154.27	Chagigah 12a | Genesis 1:5 | Chullin 60b | Genesis 1:16 | Yoma 38b | Genesis 1:4
+69	1	1	1	1	1	1.72	44.06	69.48	13.83	230.47	Ketubot 67b | Pesachim 66b | Yoma 35b | Mishnah Demai 6:6 | II Samuel 12:4 | Shabbat 31a
+70	2	1	2	2	2	1.65	23.16	63.62	14.18	96.93	Gittin 57a | Gittin 55b | II Chronicles 36:19 | Gittin 56a | Moed Katan 26a | Shabbat 119b
+71	1	1	1	1	1	1.39	15.08	186.01	22.34	152.67	Kiddushin 31a | Avodah Zarah 24a | Mishnah Bava Batra 10:7 | Bava Kamma 87b | Bava Batra 172a | Bava Metzia 68a
+72	0	0	0	0	0	5.11	24.6	204.3	100.16	105.0	Eruvin 55b | Mishnah Yevamot 16:4 | Bava Batra 73b | Pesachim 94b | Isaiah 32:2 | Bava Kamma 116b
+73	2	3	2	2	2	2.45	40.36	98.18	18.76	154.71	Ketubot 103b | Bava Batra 21a | Jeremiah 9:12 | Gittin 57b | Sanhedrin 86a | Temurah 15b
+74	1	1	1	1	1	9.1	31.07	74.45	20.8	121.05	Sanhedrin 98a | Mishnah Eduyot 8:7 | Shabbat 55a | Ketubot 25b | Berakhot 19a | Avodah Zarah 4b
+75	1	1	1	1	1	1.1	2.63	2.05	2.04	2.63	Berakhot 64a | Yevamot 122b | Nazir 66b | Keritot 28b | Sanhedrin 98a | Kiddushin 80b
+76	1	1	1	1	1	2.71	11.0	3.98	3.97	11.0	Shabbat 127b | Mishnah Sanhedrin 4:1 | Sanhedrin 33b | Chullin 91a | Berakhot 31b | Kiddushin 40b
+77	1	1	1	1	1	0.65	1.4	1.18	1.18	1.4	Taanit 29a | Mishnah Taanit 4:6 | Taanit 26b | Nedarim 63a | Nedarim 63b | Sanhedrin 18b
+78	1	1	1	1	1	3.54	5.1	4.82	4.82	5.1	Megillah 31a | Shabbat 89a | Zevachim 118a | Pesachim 118a | Sanhedrin 113a | Chullin 89a
+79	1	1	1	1	1	7.4	26.34	9.07	9.06	26.35	Bava Metzia 30b | Bava Metzia 88a | Shabbat 119b | Megillah 6a | Moed Katan 26a | Ketubot 22a
+80	1	1	1	1	1	17.64	2.38	18.43	18.43	2.38	Sanhedrin 106b | Temurah 15b | Temurah 16a | Bava Kamma 87a | Temurah 11b | Menachot 91a
+81	2	2	2	2	2	1.57	160.36	75.05	17.68	259.54	Avodah Zarah 19a | Pirkei Avot 1:3 | Avodah Zarah 3a | Deuteronomy 23:16 | Bava Kamma 87b | Bava Kamma 38a
+82	0	0	1	0	1	1.7	30.62	90.96	16.78	112.26	Pirkei Avot 1:7 | Psalms 119:119 | Deuteronomy 22:24 | Berakhot 55b | Berakhot 8a | Proverbs 21:7
+83	0	0	2	0	2	1.57	4.21	103.39	13.64	73.69	Bava Metzia 87a | Pirkei Avot 1:15 | Job 36:2 | Eruvin 54b | Pirkei Avot 4:10 | Avodah Zarah 19a
+84	1	1	1	1	1	2.4	4.76	118.64	35.38	92.21	Pirkei Avot 2:5 | Hosea 4:4 | Berakhot 63a | Shabbat 149b | Bava Batra 9a | Proverbs 21:21
+85	0	0	4	0	4	30.46	27.37	146.86	64.82	152.07	Shabbat 153a | Yoma 85b | Sanhedrin 97b | Pirkei Avot 2:10 | Ezekiel 18:21 | Avodah Zarah 17a
+86	4	4	2	3	2	1.49	11.65	151.28	22.01	94.52	Avodah Zarah 4a | Pirkei Avot 3:2 | Jeremiah 29:7 | Jeremiah 14:11 | Taanit 8b | I Chronicles 17:25
+87	1	1	1	1	1	5.31	92.68	226.69	112.14	229.2	Pirkei Avot 3:3 | Bava Batra 57b | Megillah 21b | Chullin 104b | Berakhot 50a | Shabbat 13a
+88	1	1	1	3	1	3.1	9.14	147.25	43.21	209.52	Pirkei Avot 4:3 | Yevamot 120a | Pesachim 11b | Pesachim 12b | Sanhedrin 40b | Shabbat 10a
+89	1	1	1	1	1	2.29	8.22	86.93	19.35	101.3	Pirkei Avot 4:16 | Sotah 3b | Avodah Zarah 4b | Psalms 90:2 | Avodah Zarah 3b | Berakhot 5a
+90	1	1	1	1	1	2.8	9.83	70.76	14.47	128.62	Pirkei Avot 5:1 | Rosh Hashanah 32a | Megillah 21b | Zechariah 12:1 | Chagigah 12a | Chagigah 14a
+91	0	0	0	0	0	4.36	14.87	124.52	29.39	100.96	Berakhot 33b | Megillah 25a | Berakhot 60a | Berakhot 60b | Mishnah Berakhot 9:3 | II Samuel 4:10
+92	1	1	1	1	1	2.15	12.21	96.01	23.31	84.05	Mishnah Shabbat 2:7 | Shabbat 34a | Job 24:17 | Gittin 6b | Mishnah Eduyot 2:6 | Mishnah Shabbat 16:2
+93	1	1	3	2	3	3.3	25.82	95.8	15.87	93.1	Pesachim 112a | Pesachim 99b | Mishnah Pesachim 10:1 | Pesachim 108a | Pesachim 109b | Nedarim 63b
+94	3	5	3	4	3	2.04	25.7	107.78	35.75	119.89	Rosh Hashanah 7b | Rosh Hashanah 8a | Mishnah Rosh Hashanah 1:1 | Rosh Hashanah 2a | Rosh Hashanah 3a | Shabbat 87b
+95	0	0	0	0	0	3.73	20.26	152.82	38.79	84.96	Bava Metzia 3a | Bava Batra 170a | Bava Metzia 6a | Bava Metzia 4a | Bava Metzia 28a | Bava Metzia 7b
+96	5	4	4	0	4	2.5	35.43	81.48	25.48	120.84	Sanhedrin 37a | Sanhedrin 38a | Bava Kamma 74b | Mishnah Sanhedrin 4:5 | Mishnah Makkot 1:5 | Sanhedrin 39b
+97	1	1	1	1	1	0.69	1.92	1.68	1.67	1.92	Pirkei Avot 1:4 | Psalms 113:2 | Yoma 11b | Pirkei Avot 1:5 | Megillah 17a | Nehemiah 3:16
+98	1	1	1	1	1	1.68	1.82	2.77	2.77	1.83	Pirkei Avot 2:1 | Bava Kamma 79b | Bekhorot 44a | Joshua 15:7 | Kiddushin 24b | Sotah 32b
+99	0	0	0	0	0	1.03	1.89	1.73	1.72	1.89	Gittin 30a | Chullin 94a | Chullin 94b | Yoma 84b | Arakhin 2b | Gittin 62a
+100	1	1	1	1	1	4.14	1.71	5.23	5.23	1.71	Mishnah Yoma 8:1 | Yoma 73b | Taanit 30a | Chullin 4b | Chullin 116a | Ketubot 68a
