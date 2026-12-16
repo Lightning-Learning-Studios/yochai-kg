@@ -84,7 +84,7 @@ def test_query_runs_in_read_mode_with_timeout(driver):
     assert len(driver.calls) == 2  # EXPLAIN, then the run
     for call in driver.calls:
         assert call["mode"] == "READ"
-        # The timeout travels inside the query object, so the server enforces it.
+        # The timeout travels on the transaction, so the server enforces it.
         assert call["timeout"] == config.NEO4J_QUERY_TIMEOUT_SECONDS
         assert "timeout" not in call["kwargs"]
         assert "timeout" not in call["params"]

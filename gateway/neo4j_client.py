@@ -1,22 +1,21 @@
-"""Read-only async Neo4j client for the gateway.
+"""Neo4j access for the two MCP gateways.
 
-Defense in depth: the database itself should be in READ ONLY access mode, but
-this client also refuses to send anything that looks like a write clause, so a
-self-hoster who forgets the DB toggle still can't mutate the graph through the
-gateway.
+Curated tools use fixed queries. The developer gateway also checks caller
+queries with EXPLAIN. All results are read inside rollback-only transactions.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 
-from neo4j import AsyncDriver, AsyncGraphDatabase, Query
+from neo4j import AsyncDriver, AsyncGraphDatabase, AsyncTransaction
 
 from . import config
-from .cypher_guard import clean
+from .cypher_guard import check_text
 
 logger = logging.getLogger(__name__)
 
@@ -57,21 +56,30 @@ async def close_driver() -> None:
 def _refuse_writes(cypher: str) -> None:
     """Refuse write/admin clauses. Checked on the text without comments and
     string literals, so a word such as 'set' inside a string is not a clause."""
-    if _WRITE_CLAUSE.search(clean(cypher)):
+    # Apply the same procedure and function restrictions as the developer
+    # gateway before opening a session. Values travel separately as parameters.
+    cleaned = check_text(cypher)
+    if not re.match(r"\s*(?:MATCH|OPTIONAL MATCH|CALL|WITH|UNWIND|RETURN)\b", cleaned, re.IGNORECASE):
+        raise ValueError("Expected a graph read")
+    if _WRITE_CLAUSE.search(cleaned):
         raise ValueError("Write/admin Cypher is not permitted through the gateway")
 
 
 EXPLAIN_PREFIX = "EXPLAIN "
 
 
-def _query(text: str) -> Query:
-    """A query whose time limit the server enforces.
-
-    The timeout must travel inside a Query object. A timeout= keyword on
-    session.run() is sent to the server as a query parameter named timeout,
-    and the server then applies no limit at all.
-    """
-    return Query(text, timeout=config.NEO4J_QUERY_TIMEOUT_SECONDS)
+@asynccontextmanager
+async def _read_transaction(driver: AsyncDriver, *, fetch_size: int = 1000) -> AsyncIterator[AsyncTransaction]:
+    """Never use auto-commit or commit on successful context exit."""
+    async with driver.session(
+        database=config.NEO4J_DATABASE, default_access_mode="READ", fetch_size=fetch_size,
+    ) as session:
+        tx = await session.begin_transaction(timeout=config.NEO4J_QUERY_TIMEOUT_SECONDS)
+        try:
+            yield tx
+        finally:
+            # Drop even a successful transaction, including a partially consumed result.
+            await tx.rollback()
 
 
 def _client_deadline() -> float:
@@ -94,11 +102,8 @@ async def explain(
     driver = await get_driver()
 
     async def _plan() -> tuple[str | None, dict[str, Any] | None, list[str]]:
-        async with driver.session(
-            database=config.NEO4J_DATABASE,
-            default_access_mode="READ",
-        ) as session:
-            result = await session.run(_query(EXPLAIN_PREFIX + cypher), params or {})
+        async with _read_transaction(driver) as tx:
+            result = await tx.run(EXPLAIN_PREFIX + cypher, params or {})
             columns = list(result.keys())
             summary = await result.consume()
             return summary.query_type, summary.plan, columns
@@ -117,9 +122,8 @@ async def read_capped(
 
     Records are pulled one at a time (fetch_size=1). Reading stops when
     max_rows rows are kept and one more arrives, or when the next row would
-    push the total size past max_bytes. Leaving the session then discards the
-    rest; the server stops producing rows at that point (measured on a
-    rehearsal server: a 214-million-row query closed 0.1 s after the last read).
+    push the total size past max_bytes. The transaction rolls back when the
+    reader stops, even when some rows remain unread.
 
     Returns (rows, truncated, first_row_too_large).
     """
@@ -128,12 +132,8 @@ async def read_capped(
     async def _fetch() -> tuple[list[dict[str, Any]], bool, bool]:
         rows: list[dict[str, Any]] = []
         size = 0
-        async with driver.session(
-            database=config.NEO4J_DATABASE,
-            default_access_mode="READ",
-            fetch_size=1,
-        ) as session:
-            result = await session.run(_query(cypher), params or {})
+        async with _read_transaction(driver, fetch_size=1) as tx:
+            result = await tx.run(cypher, params or {})
             async for record in result:
                 if len(rows) >= max_rows:
                     return rows, True, False
@@ -164,11 +164,8 @@ async def read(
     driver = await get_driver()
 
     async def _fetch() -> list[dict[str, Any]]:
-        async with driver.session(
-            database=config.NEO4J_DATABASE,
-            default_access_mode="READ",
-        ) as session:
-            result = await session.run(_query(cypher), params or {})
+        async with _read_transaction(driver) as tx:
+            result = await tx.run(cypher, params or {})
             if max_rows is None:
                 return await result.data()
             rows: list[dict[str, Any]] = []

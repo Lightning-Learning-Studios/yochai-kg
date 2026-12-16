@@ -136,7 +136,7 @@ def test_crlf_query_runs(drv):
 
 
 # --- B: server-side timeout ---------------------------------------------------------
-def test_timeout_travels_in_the_query_object_for_explain_and_run(drv):
+def test_timeout_is_set_on_transactions_for_explain_and_run(drv):
     run(tools.run_cypher("MATCH (t:Text) RETURN t.title AS x"))
     assert len(drv.calls) == 2
     for c in drv.calls:
