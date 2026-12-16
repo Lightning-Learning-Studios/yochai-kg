@@ -12,6 +12,7 @@ import datetime as dt
 import logging
 import re
 import time
+from collections import Counter
 from typing import Any
 
 from . import config, jcalendar, shelf
@@ -529,7 +530,114 @@ async def _lanes(q: str, slug: str | None) -> tuple[list[dict[str, Any]], list[d
     return (v or []), k, p, v is not None
 
 
+def _translation_query(query: str) -> str:
+    """Bridge everyday English and common translation choices. Never supply a reference."""
+    # "Lie down" and "lying in bed" are unrelated to dishonesty.
+    if re.search(r"\b(?:peace|truth|honesty|deceit|falsehood)\b", query, re.IGNORECASE):
+        query = re.sub(r"\b(?:lying|lie|lies|alter the truth)\b", "depart from the truth", query, flags=re.IGNORECASE)
+    for pattern, replacement in (
+        (r"\bkeep (?:the )?peace\b", "preserve peace"),
+        (r"\bembarrass(?:ing)?\b", "humiliate"),
+        (r"\bneighbor\b", "fellow"),
+    ):
+        query = re.sub(pattern, replacement, query, flags=re.IGNORECASE)
+    return query[:QUERY_CHARS]
+
+
+def _coverage(passage: M.Passage, terms: set[str]) -> int:
+    body = _NIKUD.sub("", f"{passage.english or ''} {passage.hebrew or ''}".lower())
+    words = set(_stems(re.findall(r"[a-z]+", body)))
+    # Some Hebrew editions join words when the accent marks are removed.
+    return sum(t in words if t.isascii() else t in body for t in terms)
+
+
+def _primary(passage: M.Passage) -> bool:
+    return primary_lift((passage.id or "").split("_", 1)[0]) >= 0.018
+
+
+def _repeated_citation(passages: list[M.Passage]) -> str | None:
+    """Require independent works to cite the same location before following a prose reference."""
+    refs: Counter[str] = Counter()
+    seen: set[str] = set()
+    for passage in passages:
+        work = (passage.id or "").split("_", 1)[0]
+        if not work or work in seen:
+            continue
+        seen.add(work)
+        matches = re.findall(r"\b([A-Z][a-z']{2,25} [0-9]{1,3}(?:[ab]|:[0-9]{1,3}))\b", passage.english or "")
+        refs.update(sorted(set(matches)))
+    return next((ref for ref, count in refs.most_common() if count >= 2), None)
+
+
+def _commentary_target(passages: list[M.Passage], terms: set[str]) -> str | None:
+    # An anthology can use its own chapter numbering. Prefer a commentary on the original text.
+    for passage in sorted(passages, key=lambda p: ("-on-" not in (p.id or ""), -_coverage(p, terms))):
+        if not _coverage(passage, terms):
+            continue
+        # Page on a tractate, or the underlying verse before a commentary's line number.
+        match = re.search(r"(?: on |, )([A-Z][A-Za-z' ]{1,45} [0-9]{1,3}(?:[ab]|:[0-9]{1,3}))(?::[0-9]+)?$",
+                          passage.reference)
+        if match:
+            return match.group(1)
+    return None
+
+
+async def recover_primary(first: M.SearchPassagesResult, scope: str | None, n: int, search, lookup):
+    """Allow one bounded retry. Keep the original ranking unless the source itself matches."""
+    q = first.query
+    alt = _translation_query(q)
+    terms = set(_stems(_terms(_NIKUD.sub("", alt)))) - {"sake", "may", "order"}
+    best = max((_coverage(p, terms) for p in first.passages[:3] if _primary(p)), default=0)
+    if len(terms) < 2 or first.suggestions or best == len(terms) or (scope and not first.text):
+        return first
+    # If there were no results, allow a keyword-only paraphrase without question words.
+    if alt == q and not first.passages and q.isascii():
+        alt = " ".join(_terms(q))
+    candidate = None
+    repeated = None if scope else _repeated_citation(first.passages)
+    try:
+        if not repeated and alt and alt != q:
+            retry = await search(alt, scope, SEARCH_DEFAULT)
+            candidate = max((p for p in retry.passages if _primary(p)),
+                            key=lambda p: _coverage(p, terms), default=None)
+        elif not scope and (reference := repeated or _commentary_target(first.passages, terms)):
+            source = await lookup(reference)
+            for segment in sorted(source.segments, key=lambda p: -_coverage(p, terms)):
+                if _primary(segment):
+                    candidate = segment.model_copy(update={
+                        "text_title": source.text_title, "author": source.author, "category": source.category,
+                        "translation_source": segment.translation_source or source.translation_source,
+                    })
+                    break
+    except (Busy, ValueError):
+        return first
+    if not candidate or _coverage(candidate, terms) < max(2, best + 1, (len(terms) + 1) // 2):
+        return first
+    # Keep entire excerpts and respect the same aggregate budget as the first pass.
+    merged = [candidate]
+    size = len(candidate.hebrew or "") + len(candidate.english or "")
+    for p in first.passages:
+        if len(merged) >= n:
+            break
+        if p.id == candidate.id or p.reference == candidate.reference:
+            continue
+        size += len(p.hebrew or "") + len(p.english or "")
+        if size > RESPONSE_CHARS:
+            break
+        merged.append(p)
+    return first.model_copy(update={"passages": merged, "count": len(merged), "message": None})
+
+
 async def search_passages(query: str, text: str | None = None, limit: int | None = None) -> M.SearchPassagesResult:
+    n = _limit(limit, SEARCH_DEFAULT, SEARCH_MAX)
+    first = await _search_once(query, text, n)
+    try:
+        return await asyncio.wait_for(recover_primary(first, text, n, _search_once, get_passage), timeout=5)
+    except TimeoutError:
+        return first
+
+
+async def _search_once(query: str, text: str | None = None, limit: int | None = None) -> M.SearchPassagesResult:
     q = (query or "").strip()[:QUERY_CHARS]
     if len(q) < 2:
         raise ValueError("Give a question or topic to search for, for example 'welcoming guests'.")
