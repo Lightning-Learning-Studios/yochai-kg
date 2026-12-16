@@ -60,6 +60,8 @@ class RateLimiter:
 
     def __init__(self, per_minute: int, per_day: int):
         self.per_minute, self.per_day = per_minute, per_day
+        # The key lasts as long as these queues. Analytics rotates its separate salt at UTC midnight.
+        self._key = secrets.token_bytes(32)
         self._minute: dict[str, deque[float]] = defaultdict(deque)
         self._day: dict[str, deque[float]] = defaultdict(deque)
         self._last_sweep = time.monotonic()
@@ -67,6 +69,7 @@ class RateLimiter:
     def check(self, caller: str, now: float | None = None) -> tuple[bool, int]:
         """Return (allowed, seconds to wait when refused)."""
         now = time.monotonic() if now is None else now
+        caller = hashlib.blake2b(caller.encode(), key=self._key, digest_size=16).hexdigest()
         m, d = self._minute[caller], self._day[caller]
         while m and m[0] <= now - 60:
             m.popleft()

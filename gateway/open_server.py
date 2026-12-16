@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import ipaddress
 import json
 import logging
 import re
@@ -405,11 +406,19 @@ def rpc_meta(body: bytes) -> dict[str, Any]:
     }
 
 
-def _address(scope: dict[str, Any], headers: dict[str, str]) -> str:
-    forwarded = headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return headers.get("x-real-ip") or (scope.get("client") or ("unknown", 0))[0]
+def _address(scope: dict[str, Any]) -> str:
+    peer = (scope.get("client") or ("unknown", 0))[0]
+    if not config.OPEN_TRUST_REAL_IP:
+        return peer
+    # Railway supplies one X-Real-IP. Never infer identity from a forwarded chain.
+    values = [v for k, v in scope.get("headers", []) if k.lower() == b"x-real-ip"]
+    if len(values) != 1 or b"%" in values[0]:
+        return peer
+    try:
+        addr = ipaddress.ip_address(values[0].decode("ascii").strip())
+    except ValueError:
+        return peer
+    return str(getattr(addr, "ipv4_mapped", None) or addr)
 
 
 class OpenGate:
@@ -444,10 +453,11 @@ class OpenGate:
                 return await self._refuse(send, 413, None, "The request is too large.", None)
 
         meta = rpc_meta(body)
-        caller = self.usage.caller_id(_address(scope, headers))
+        address = _address(scope)
+        caller = self.usage.caller_id(address)
         client = client_label(headers.get("user-agent"), meta.get("client_name"))
         T.current_client.set(client)   # tags the links in this request's results
-        allowed, wait = self.limiter.check(caller)
+        allowed, wait = self.limiter.check(address)
         if not allowed:
             self.usage.record(rpc_method=meta.get("method"), tool=meta.get("tool"), client=client, caller=caller,
                               ok=False, latency_ms=0)

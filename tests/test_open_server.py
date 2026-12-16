@@ -223,18 +223,19 @@ def _gated(per_minute=2, usage=None):
     return TestClient(open_server.OpenGate(_ok_app, RateLimiter(per_minute, 1000), usage or Usage()))
 
 
-def test_gate_limits_each_address_and_says_when_to_retry():
+def test_gate_limits_each_address_and_says_when_to_retry(monkeypatch):
+    monkeypatch.setattr(config, "OPEN_TRUST_REAL_IP", True)
     usage = Usage()
     c = _gated(usage=usage)
     body = json.dumps({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "get_passage"}})
-    first = {"x-forwarded-for": "198.51.100.1"}
+    first = {"x-real-ip": "198.51.100.1"}
     assert c.post("/mcp", content=body, headers=first).status_code == 200
     assert c.post("/mcp", content=body, headers=first).status_code == 200
     refused = c.post("/mcp", content=body, headers=first)
     assert refused.status_code == 429 and int(refused.headers["retry-after"]) >= 1
     error = refused.json()
     assert error["id"] == 7 and "Too many requests" in error["error"]["message"]
-    assert c.post("/mcp", content=body, headers={"x-forwarded-for": "198.51.100.2"}).status_code == 200
+    assert c.post("/mcp", content=body, headers={"x-real-ip": "198.51.100.2"}).status_code == 200
     assert usage.snapshot()["calls_by_tool"] == {"get_passage": 4}
 
 
@@ -292,3 +293,29 @@ def test_openai_domain_challenge(client, monkeypatch):
     monkeypatch.setattr(config, "OPENAI_APPS_CHALLENGE", "token-123")
     r = client.get("/.well-known/openai-apps-challenge")
     assert r.status_code == 200 and r.text == "token-123"
+
+
+def test_address_uses_only_trusted_ingress(monkeypatch):
+    header = (b"x-real-ip", b"::ffff:192.0.2.1")
+    scope = {"client": ("192.0.2.2", 9000), "headers": [header, (b"x-forwarded-for", b"192.0.2.3")]}
+    monkeypatch.setattr(config, "OPEN_TRUST_REAL_IP", False)
+    assert open_server._address(scope) == "192.0.2.2"
+    monkeypatch.setattr(config, "OPEN_TRUST_REAL_IP", True)
+    assert open_server._address(scope) == "192.0.2.1"
+    for headers in ([], [header, header], [(b"x-real-ip", b"invalid")], [(b"x-real-ip", b"::1%net")]):
+        assert open_server._address(dict(scope, headers=headers)) == "192.0.2.2"
+
+
+def test_midnight_rotates_analytics_without_resetting_quota():
+    usage = Usage()
+    client = TestClient(open_server.OpenGate(_ok_app, RateLimiter(10, 1), usage))
+    assert client.post("/mcp", json={}).status_code == 200
+    previous = usage.caller_id("testclient")
+    usage._day = "yesterday"
+    assert client.post("/mcp", json={}).status_code == 429
+    assert usage.caller_id("testclient") != previous
+
+
+def test_body_limit_includes_exact_boundary():
+    c = _gated()
+    assert c.post("/mcp", content=b" " * config.OPEN_MAX_BODY_BYTES).status_code == 200
