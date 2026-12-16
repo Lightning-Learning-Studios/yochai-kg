@@ -446,6 +446,7 @@ class OpenGate:
         meta = rpc_meta(body)
         caller = self.usage.caller_id(_address(scope, headers))
         client = client_label(headers.get("user-agent"), meta.get("client_name"))
+        T.current_client.set(client)   # tags the links in this request's results
         allowed, wait = self.limiter.check(caller)
         if not allowed:
             self.usage.record(rpc_method=meta.get("method"), tool=meta.get("tool"), client=client, caller=caller,

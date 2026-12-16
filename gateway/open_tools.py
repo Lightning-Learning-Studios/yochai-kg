@@ -7,6 +7,7 @@ references ("Genesis 22:2", "Berakhot 2a") are resolved by gateway.refs.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import datetime as dt
 import logging
 import re
@@ -55,14 +56,25 @@ def _limit(requested: int | None, default: int, maximum: int) -> int:
     return min(int(requested), maximum)
 
 
+# The app that made the current request (claude, chatgpt or other), set per
+# request by the server. It goes into utm_content so Yochai's analytics can
+# tell the two plugins apart: ChatGPT rewrites utm_source to chatgpt.com, and
+# a link opened from the Claude desktop app carries no referrer.
+current_client: contextvars.ContextVar[str] = contextvars.ContextVar("current_client", default="other")
+
+
+def _tags() -> str:
+    return f"utm_source=yochai-plugin&utm_medium=mcp&utm_content={current_client.get()}"
+
+
 def link_for(anchor: str | None) -> str | None:
     if not anchor:
         return None
-    return f"{config.APP_URL}/p/{anchor}?utm_source=yochai-plugin&utm_medium=mcp"
+    return f"{config.APP_URL}/p/{anchor}?{_tags()}"
 
 
 def text_link(slug: str | None) -> str | None:
-    return f"{config.APP_URL}/?utm_source=yochai-plugin&utm_medium=mcp&text={slug}" if slug else None
+    return f"{config.APP_URL}/?{_tags()}&text={slug}" if slug else None
 
 
 def credit(en_source: str | None, english: str | None) -> str | None:
@@ -123,6 +135,8 @@ async def _read(cypher: str, params: dict[str, Any] | None = None) -> list[dict[
 
 
 async def _cached(key: str, make):
+    # Results hold links tagged with the calling app, so each app has its own entry.
+    key = f"{current_client.get()}|{key}"
     hit = _cache.get(key)
     if hit is not None:
         return hit

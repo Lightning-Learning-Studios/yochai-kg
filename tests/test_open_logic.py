@@ -215,3 +215,12 @@ def test_shorten_cuts_at_a_word_and_marks_the_cut():
     assert T._shorten("short text", 50) == "short text"
     out = T._shorten("one two three four five", 12)
     assert out == "one two…"
+
+
+def test_links_name_the_app_that_asked():
+    token = T.current_client.set("chatgpt")
+    try:
+        assert T.link_for("bereishit_1_1").endswith("utm_source=yochai-plugin&utm_medium=mcp&utm_content=chatgpt")
+    finally:
+        T.current_client.reset(token)
+    assert "utm_content=other" in T.link_for("bereishit_1_1")
