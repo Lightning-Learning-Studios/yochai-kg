@@ -20,13 +20,14 @@ Read who is in the room, how long the session is, and the form they want from th
    - `get_cross_references` gives later texts that quote it.
    - `search_concepts`, then `get_related_concepts`, gives an idea that disagrees.
    - `get_learning_path` shows what a beginner needs to know first.
-4. **Choose few sources.** 3 to 5 for 45 minutes, 4 to 6 for 90. Each one must earn its place.
+4. **Choose few sources.** For 45 minutes, pick 3 core texts and add at most 2 more. For 90 minutes, use 4 to 6. Count each distinct reading, including commentaries and optional extras, even when grouped under one heading. Reuse these readings in the lesson plan and teacher notes. Refer to them by number. Do not introduce extra quotes or alternate translations in the notes.
 
 ## What to deliver
 
 **Source sheet**
-- A title and the one question the sheet asks.
+- Start with the title and one question. Define the central term in plain language for beginners. Explain any translation that obscures it beside the reading.
 - Numbered sources in teaching order. Each has: the reference, the author and period, the Hebrew and the English (side by side or one under the other), and its citation line.
+- Check that each Hebrew excerpt and its English cover the same words, including any cuts. If Hebrew or English is missing, retrieve it with `get_passage`, choose another passage or label the gap.
 - Under each source, one or two questions for the learners. A question quotes only words that are in the printed source.
 - A closing question that brings the sources together.
 - For 60 minutes or more, a short timed outline.
