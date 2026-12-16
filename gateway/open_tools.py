@@ -12,7 +12,6 @@ import datetime as dt
 import logging
 import re
 import time
-from collections import Counter
 from typing import Any
 
 from . import config, jcalendar, shelf
@@ -20,7 +19,7 @@ from . import models as M
 from .embeddings import embed_query
 from .limits import TTLCache
 from .neo4j_client import read, read_with_vector
-from .refs import _TANAKH, Catalog, ParsedRef, TextInfo, daf_label, label_for_id
+from .refs import _TANAKH, _TRACTATE_VARIANTS, Catalog, ParsedRef, TextInfo, daf_label, label_for_id
 from .tools import _SU_FIELDS, _reference
 
 log = logging.getLogger("yochai.open")
@@ -537,7 +536,9 @@ def _translation_query(query: str) -> str:
         query = re.sub(r"\b(?:lying|lie|lies|alter the truth)\b", "depart from the truth", query, flags=re.IGNORECASE)
     for pattern, replacement in (
         (r"\bkeep (?:the )?peace\b", "preserve peace"),
-        (r"\bembarrass(?:ing)?\b", "humiliate"),
+        (r"\bembarrass(?:ing)?\b", "humiliates"),
+        (r"\bsomeone\b", "another"),
+        (r"\bshedding blood\b", "spilling blood"),
         (r"\bneighbor\b", "fellow"),
     ):
         query = re.sub(pattern, replacement, query, flags=re.IGNORECASE)
@@ -545,86 +546,156 @@ def _translation_query(query: str) -> str:
 
 
 def _coverage(passage: M.Passage, terms: set[str]) -> int:
-    body = _NIKUD.sub("", f"{passage.english or ''} {passage.hebrew or ''}".lower())
-    words = set(_stems(re.findall(r"[a-z]+", body)))
-    # Some Hebrew editions join words when the accent marks are removed.
-    return sum(t in words if t.isascii() else t in body for t in terms)
+    return _word_hits(f"{passage.english or ''} {passage.hebrew or ''}", terms)
 
 
 def _primary(passage: M.Passage) -> bool:
     return primary_lift((passage.id or "").split("_", 1)[0]) >= 0.018
 
 
-def _repeated_citation(passages: list[M.Passage]) -> str | None:
-    """Require independent works to cite the same location before following a prose reference."""
-    refs: Counter[str] = Counter()
-    seen: set[str] = set()
-    for passage in passages:
-        work = (passage.id or "").split("_", 1)[0]
-        if not work or work in seen:
-            continue
-        seen.add(work)
-        matches = re.findall(r"\b([A-Z][a-z']{2,25} [0-9]{1,3}(?:[ab]|:[0-9]{1,3}))\b", passage.english or "")
-        refs.update(sorted(set(matches)))
-    return next((ref for ref, count in refs.most_common() if count >= 2), None)
+# Normalize names before counting independent witnesses. A translation may
+# call the same book "Leviticus" in one excerpt and "Vayikra" in another.
+_BOOK_NAMES = {
+    alias.replace("-", " ").title(): title.replace("-", " ").title()
+    for title, aliases in (
+        *((names[0] if names else slug, (slug, *names)) for slug, names in _TANAKH.items()),
+        *((slug, (slug, *names)) for slug, names in _TRACTATE_VARIANTS.items()),
+        ("pirkei-avot", ("avot", "avos", "pirkei-avot", "pirkei-avos")),
+    )
+    for alias in aliases
+}
+_BIBLE_NAMES = {name.replace("-", " ").title() for slug, names in _TANAKH.items() for name in (slug, *names)}
+_LOCATION = r"[0-9]{1,3}(?:[ab]|:[0-9]{1,3})"
+_BOOK = r"(?:(?:Bava|Baba|Pirkei|Rosh|Moed|Avodah|[12]|I{1,2}) )?[A-Z][a-z']{2,25}"
+_CITE = re.compile(rf"\b({_BOOK}) (?:\()?({_LOCATION})\b")
+_BASE = re.compile(rf"(?: on |, )({_BOOK}) (?:Daf )?({_LOCATION})(?::[0-9]+)?$")
+_REVERSE = re.compile(rf"\bMishnah (\d{{1,3}}:\d{{1,3}}) of ({_BOOK})\b")
 
 
-def _commentary_target(passages: list[M.Passage], terms: set[str]) -> str | None:
-    # An anthology can use its own chapter numbering. Prefer a commentary on the original text.
-    for passage in sorted(passages, key=lambda p: ("-on-" not in (p.id or ""), -_coverage(p, terms))):
-        if not _coverage(passage, terms):
+def _citation_target(passages: list[M.Passage], terms: set[str]) -> str | None:
+    """Rank commentary anchors and citations near matching words. Count each work once per location."""
+    witnesses: dict[str, set[str]] = {}
+    evidence: dict[str, int] = {}
+    for p in passages:
+        work = (p.id or "").split("_", 1)[0]
+        if not work:
             continue
-        # Page on a tractate, or the underlying verse before a commentary's line number.
-        match = re.search(r"(?: on |, )([A-Z][A-Za-z' ]{1,45} [0-9]{1,3}(?:[ab]|:[0-9]{1,3}))(?::[0-9]+)?$",
-                          passage.reference)
-        if match:
-            return match.group(1)
-    return None
+        body = p.english or ""
+        refs = [(m[1], m[2], m.start(), False) for m in _CITE.finditer(body)]
+        refs.extend((m[2], m[1], m.start(), True) for m in _REVERSE.finditer(body))
+        base = _BASE.search(p.reference)
+        # Anthologies also use "Work, Section 1:2". Only infer a verse
+        # from a comma when a biblical book and commentary line are present.
+        if base and (" on " in p.reference or (
+            p.reference.count(":") >= 2 and base[1] in _BIBLE_NAMES
+        )):
+            refs.append((base[1], base[2], 0, True))
+            # A digest can use its own pagination, with the original daf in parentheses.
+            if local := re.match(r"^(?:\([A-Z.]+\) )?\((\d{1,3}[ab])\)", body):
+                refs.append((base[1], local[1], 0, True))
+        for book, location, pos, direct in refs:
+            if book == "Torah":  # A chapter number requires a specific book.
+                continue
+            ref = f"{_BOOK_NAMES.get(book, book)} {location}"
+            witnesses.setdefault(ref, set()).add(work)
+            nearby = _coverage(p, terms) if direct else _word_hits(body[max(0, pos - 140):pos + 160], terms)
+            # A commentary often opens with the words it explains.
+            opening = direct and _word_hits(body[pos:pos + 160], terms) == len(terms)
+            score = 2 * nearby + (3 if direct and nearby == len(terms) else int(direct)) + 2 * opening
+            evidence[ref] = max(score, evidence.get(ref, 0))
+
+    def weight(ref: str) -> int:
+        return evidence[ref] + 4 * min(2, len(witnesses[ref]) - 1)
+
+    # Two independent works, two matching terms, or a commentary
+    # matching one term of a short query can justify a lookup.
+    eligible = (
+        ref for ref in witnesses
+        if len(witnesses[ref]) >= 2 or evidence[ref] >= 4 or (len(terms) == 2 and evidence[ref] == 3)
+    )
+    return max(eligible, key=weight, default=None)
+
+
+def _recovery_terms(q: str) -> set[str]:
+    return set(_stems(_terms(_NIKUD.sub("", q)))) - {"sake", "may", "order"}
+
+
+def _word_hits(body: str, terms: set[str]) -> int:
+    # The feminine pronoun can be written with a pointed vav in the Torah.
+    body = _NIKUD.sub("", re.sub(r"הִ[\u0591-\u05af]*וא", "היא", body.lower())).replace("l ord", "lord")
+    words = set(_stems(re.findall(r"[a-z]+", body)))
+    if re.search(r"\bcommandments?\b", body):
+        words.add("mitzv")
+    for variants in ({"fellow", "anoth"}, {"lot", "porti"}):
+        if words & variants:
+            words.update(variants)
+    return sum(t in words if t.isascii() else t in body for t in terms)
 
 
 async def recover_primary(first: M.SearchPassagesResult, scope: str | None, n: int, search, lookup):
-    """Allow one bounded retry. Keep the original ranking unless the source itself matches."""
+    """Allow one bounded retry. Require evidence in the primary passage itself."""
     q = first.query
     alt = _translation_query(q)
-    terms = set(_stems(_terms(_NIKUD.sub("", alt)))) - {"sake", "may", "order"}
-    best = max((_coverage(p, terms) for p in first.passages[:3] if _primary(p)), default=0)
-    if len(terms) < 2 or first.suggestions or best == len(terms) or (scope and not first.text):
+    terms = _recovery_terms(alt)
+    if len(terms) < 2 or first.suggestions or (scope and not first.text):
         return first
-    # If there were no results, allow a keyword-only paraphrase without question words.
-    if alt == q and not first.passages and q.isascii():
+    best = max((_coverage(p, terms) for p in first.passages[:3] if _primary(p)), default=0)
+    reference = None if scope else _citation_target(first.passages, terms)
+    # A primary text can itself quote a biblical verse. Keep the quoting
+    # passage alongside the verse, even if both have all the requested words.
+    if best == len(terms) and (not reference or ":" not in reference):
+        return first
+    # When several words have a translation variant, try the translated
+    # phrase before following a potentially tangential prose citation.
+    if len(set(_terms(q)) - set(_terms(alt))) >= 2:
+        alt = " ".join(t for t in alt.split() if t not in {"is", "like"})
+        reference = None
+    if not reference and alt == q and q.isascii() and (not scope or not first.passages):
         alt = " ".join(_terms(q))
-    candidate = None
-    repeated = None if scope else _repeated_citation(first.passages)
+    candidates = []
     try:
-        if not repeated and alt and alt != q:
-            retry = await search(alt, scope, SEARCH_DEFAULT)
-            candidate = max((p for p in retry.passages if _primary(p)),
-                            key=lambda p: _coverage(p, terms), default=None)
-        elif not scope and (reference := repeated or _commentary_target(first.passages, terms)):
+        if reference:
             source = await lookup(reference)
-            for segment in sorted(source.segments, key=lambda p: -_coverage(p, terms)):
-                if _primary(segment):
-                    candidate = segment.model_copy(update={
-                        "text_title": source.text_title, "author": source.author, "category": source.category,
-                        "translation_source": segment.translation_source or source.translation_source,
-                    })
-                    break
+            candidates = [p.model_copy(update={
+                "text_title": source.text_title, "author": source.author, "category": source.category,
+                "translation_source": p.translation_source or source.translation_source,
+            }) for p in source.segments if _primary(p)]
+        elif alt and alt != q:
+            retry = await search(alt, scope, SEARCH_DEFAULT)
+            candidates = [p for p in retry.passages if _primary(p)]
     except (Busy, ValueError):
         return first
-    if not candidate or _coverage(candidate, terms) < max(2, best + 1, (len(terms) + 1) // 2):
+    top = max((_coverage(p, terms) for p in candidates), default=0)
+    if top < max(2, best, (len(terms) + 1) // 2) or (top == best and top < len(terms)):
         return first
-    # Keep entire excerpts and respect the same aggregate budget as the first pass.
-    merged = [candidate]
-    size = len(candidate.hebrew or "") + len(candidate.english or "")
-    for p in first.passages:
+    # Retain up to two independently matching works when both quote the same phrase.
+    existing = {p.reference for p in first.passages[:3]}
+    additions = []
+    for p in candidates:
+        if _coverage(p, terms) == top and p.reference not in existing:
+            additions.append(p)
+            existing.add(p.reference)
+    # Prefer excerpts with the matching words near the start.
+    additions.sort(key=lambda p: -_word_hits((p.english or "")[:120] + " " + (p.hebrew or "")[:120], terms))
+    if not additions:
+        return first
+    additions = additions[:2] if top > best else additions[:1]
+    promoted = {p.reference for p in additions}
+    ordered = [p for p in first.passages if p.reference not in promoted]
+    # On a tie keep the original first result.
+    insert_at = 0 if top > best else 1
+    ordered[insert_at:insert_at] = additions
+    merged, seen, size = [], set(), 0
+    for p in ordered:
         if len(merged) >= n:
             break
-        if p.id == candidate.id or p.reference == candidate.reference:
+        if p.id in seen:
             continue
         size += len(p.hebrew or "") + len(p.english or "")
         if size > RESPONSE_CHARS:
             break
         merged.append(p)
+        seen.add(p.id)
     return first.model_copy(update={"passages": merged, "count": len(merged), "message": None})
 
 

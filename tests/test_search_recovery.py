@@ -60,8 +60,8 @@ async def test_weak_keyword_retry_can_fail_without_losing_results():
 
 def test_require_distinct_works_for_a_repeated_reference():
     p = passage("book", "Book 1", "Genesis 1:2 and Genesis 1:2")
-    assert T._repeated_citation([p, p]) is None
-    assert T._repeated_citation([p, passage("other", "Other 1", "Genesis 1:2")]) == "Genesis 1:2"
+    assert T._citation_target([p, p], {"light", "dark"}) is None
+    assert T._citation_target([p, passage("other", "Other 1", "Genesis 1:2")], {"light", "dark"}) == "Genesis 1:2"
     assert T._translation_query("lying down") == "lying down"
 
 
@@ -70,3 +70,56 @@ def test_benchmark_counts_ranges_without_credit_for_commentaries():
                    passage("devarim", "Deuteronomy 16:19-20", "Justice"))
     assert rank(first, "Deuteronomy 16:20") == 2
     assert rank(first, "Deuteronomy 16:2") == 0
+
+
+def test_citation_aliases_count_independent_works_even_after_an_earlier_excerpt():
+    excerpts = [
+        passage("one", "Book 1", "Earlier text"),
+        passage("one", "Book 2", "See Vayikra 3:1"),
+        passage("two", "Other 1", "See Leviticus 3:1"),
+    ]
+    assert T._citation_target(excerpts, {"offering", "peace"}) == "Leviticus 3:1"
+
+
+def test_rank_citations_near_the_quote_and_preserve_multiword_names():
+    text = "Genesis 1:1 " + "x" * 200 + " buying a field (Bava Batra 42a)"
+    assert T._citation_target([passage("one", "One", text)], {"buying", "field"}) == "Bava Batra 42a"
+    text = "Mishnah 2:1 of Avos, choose a straight path"
+    assert T._citation_target([passage("one", "One", text)], {"path", "choose"}) == "Pirkei Avot 2:1"
+
+
+async def test_keyword_retry_keeps_two_sources_and_budget():
+    first = result("the gates of prayer", passage("late", "Comment", "gates"))
+    a = passage("bavli-one", "One 4a", "gates of prayer")
+    b = passage("mishnah-two", "Two 1:1", "the gates of prayer")
+    retry = AsyncMock(return_value=result("gates prayer", a, a, b))
+    found = await T.recover_primary(first, None, 2, retry, AsyncMock())
+    retry.assert_awaited_once_with("gates prayer", None, 6)
+    assert found.passages == [a, b]
+    a.english += " " * (T.RESPONSE_CHARS - len(a.english))
+    found = await T.recover_primary(first, None, 6, retry, AsyncMock())
+    assert found.passages == [a]
+
+
+async def test_verse_quoted_by_primary_text_does_not_replace_it():
+    talmud = passage("bavli-one", "One 2b", "bright light (Genesis 1:3)")
+    first = result("bright light", talmud)
+    verse = passage("bereishit", "Genesis 1:3", "bright light")
+    lookup = AsyncMock(return_value=M.PassageResult(reference=verse.reference, found=True, segments=[verse]))
+    found = await T.recover_primary(first, None, 6, AsyncMock(), lookup)
+    assert found.passages == [talmud, verse]
+
+
+def test_feminine_pronoun_requires_the_pointed_form():
+    assert T._word_hits("הִ֑וא", {"היא"}) == 1
+    assert T._word_hits("הוא", {"היא"}) == 0
+
+
+async def test_promote_a_late_hit_only_once():
+    hit = passage("bavli-one", "One 4a", "gates of prayer")
+    comments = [passage(f"late-{i}", f"Comment {i}", "gates") for i in range(3)]
+    first = result("the gates of prayer", *comments, hit)
+    retry = AsyncMock(return_value=result("gates prayer", hit))
+    found = await T.recover_primary(first, None, 6, retry, AsyncMock())
+    assert found.passages == [hit, *comments]
+    assert first.passages == [*comments, hit]

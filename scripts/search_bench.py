@@ -1,4 +1,5 @@
 """Compare the public baseline with local recovery. Run python -m scripts.search_bench before rollout."""
+import argparse
 import asyncio
 import re
 import statistics
@@ -41,6 +42,23 @@ CASES = [
 ]
 
 
+# Additional queries selected before running the revised recovery code on them.
+CHECKS = [
+    ("Am I my brother's keeper", None, "Genesis 4:9"),
+    ("an eye for an eye a tooth for a tooth", None, "Exodus 21:24"),
+    ("you shall be holy for I am holy", None, "Leviticus 19:2"),
+    ("choose life so that you and your children may live", None, "Deuteronomy 30:19"),
+    ("a soft answer turns away wrath", None, "Proverbs 15:1"),
+    ("who is wise one who learns from everyone", None, "Pirkei Avot 4:1"),
+    ("the day is short and the work is great", None, "Pirkei Avot 2:15"),
+    ("everything is in the hands of heaven except fear of heaven", None, "Berakhot 33b"),
+    ("these and those are the words of the living God", None, "Eruvin 13b"),
+    ("ואהבת לרעך כמוך", None, "Leviticus 19:18"),
+    ("צדק צדק תרדף", None, "Deuteronomy 16:20"),
+    ("אין חדש תחת השמש", None, "Ecclesiastes 1:9"),
+]
+
+
 def rank(result, target):
     for i, passage in enumerate(result.passages, 1):
         ref = passage.reference
@@ -55,7 +73,7 @@ def rank(result, target):
     return 0
 
 
-async def main():
+async def main(cases):
     # The control must be a deployment of the original search without this fallback.
     async with httpx.AsyncClient(timeout=40, headers={"Accept": "application/json, text/event-stream"}) as client:
         async def call(name, **args):
@@ -77,7 +95,7 @@ async def main():
         ranks, costs = [], []
         print("| Query | Target | Before | After | Added seconds |", flush=True)
         print("|---|---|---:|---:|---:|")
-        for q, scope, target in CASES:
+        for q, scope, target in cases:
             first = await search(q, scope, 6)
             start = time.monotonic()
             try:
@@ -99,4 +117,6 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--additional", action="store_true", help="Run the separate validation set")
+    asyncio.run(main(CHECKS if parser.parse_args().additional else CASES))
