@@ -8,7 +8,7 @@ Alex performs two steps himself: the business verification, and the final Submit
 
 | Item | Owner | State |
 | --- | --- | --- |
-| Business verification for Lightning Studios on the OpenAI platform | Alex. It needs company documents. | Open |
+| Business verification for Lightning Studios on the OpenAI platform | Alex | Done. The Verifications panel shows Business: Approved (checked December 16, 2026). |
 | The production server answers at its final address | Claude | Open. The address goes in `https://mcp.yochai.wiki/mcp`. |
 | Domain verification passes (steps below) | Claude prepares, Alex clicks Verify | Open |
 | The 4 pages are reviewed and live | Alex reviews the legal text | Open |
@@ -24,9 +24,17 @@ OpenAI does not let us change the server address after listing without contactin
 3. Upload the company documents the form asks for.
 4. Wait for the confirmation email. The publisher name on the listing must match the verified name.
 
-## Step 2: Domain verification
+## Step 2: Upload the package, then verify the domain
 
-1. Open https://platform.openai.com/plugins and create the plugin with the fields in Step 3.
+The directory now takes a ZIP, not a form. Build it with:
+
+```bash
+python scripts/build_openai_package.py
+```
+
+The script copies the skills and icon from `plugin/`, writes `plugin.json` and `mcp.json` in the layout the directory asks for, adds the listing fields of Step 3 and the test cases of Step 4, checks the length limits, and writes `dist/yochai-jewish-texts-openai.zip`. Set `YOCHAI_DEMO_VIDEO_URL` before the final build.
+
+1. Open https://platform.openai.com/plugins and upload the ZIP.
 2. Enter the server address. The form shows a verification token.
 3. Set the token as the value of the server's verification setting on Railway (to confirm the setting name against the merged code).
 4. Check that this address returns the exact token as plain text:
