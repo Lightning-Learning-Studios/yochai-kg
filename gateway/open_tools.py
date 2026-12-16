@@ -18,7 +18,7 @@ from . import config, jcalendar, shelf
 from . import models as M
 from .embeddings import embed_query
 from .limits import TTLCache
-from .neo4j_client import read, read_with_vector
+from .neo4j_client import public_read
 from .refs import _TANAKH, Catalog, ParsedRef, TextInfo, daf_label, label_for_id
 from .tools import _SU_FIELDS, _reference
 
@@ -124,7 +124,7 @@ def _clip(text: str | None, budget: list[int]) -> tuple[str | None, bool]:
 async def _read(cypher: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     try:
         async with _db_gate:
-            return await read(cypher, params)
+            return await public_read(cypher, params)
     except TimeoutError as e:
         raise Busy("The library took too long to answer.") from e
     except ValueError:
@@ -633,7 +633,7 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
 async def _gated_vector(cypher: str, vec: list[float], params: dict[str, Any]) -> list[dict[str, Any]]:
     try:
         async with _db_gate:
-            return await read_with_vector(cypher, vec, params)
+            return await public_read(cypher, {**params, "embedding": vec})
     except TimeoutError as e:
         raise Busy("The library took too long to answer.") from e
     except Exception as e:

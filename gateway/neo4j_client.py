@@ -1,7 +1,7 @@
 """Neo4j access for the two MCP gateways.
 
-Curated tools use fixed queries. The developer gateway also checks caller
-queries with EXPLAIN. All results are read inside rollback-only transactions.
+Public tools run fixed queries in auto-commit READ sessions. The developer
+gateway uses rollback-only transactions and checks caller queries with EXPLAIN.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
-from neo4j import AsyncDriver, AsyncGraphDatabase, AsyncTransaction
+from neo4j import AsyncDriver, AsyncGraphDatabase, AsyncTransaction, Query
 
 from . import config
 from .cypher_guard import check_text
@@ -85,6 +85,20 @@ async def _read_transaction(driver: AsyncDriver, *, fetch_size: int = 1000) -> A
 def _client_deadline() -> float:
     # A client-side backstop in case the server or network stalls.
     return config.NEO4J_QUERY_TIMEOUT_SECONDS + 5
+
+
+async def public_read(cypher: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Run a fixed public tool query without an explicit transaction round trip."""
+    _refuse_writes(cypher)
+    driver = await get_driver()
+
+    async def _fetch() -> list[dict[str, Any]]:
+        async with driver.session(database=config.NEO4J_DATABASE, default_access_mode="READ") as session:
+            query = Query(cypher, timeout=config.NEO4J_QUERY_TIMEOUT_SECONDS)
+            result = await session.run(query, params or {})
+            return await result.data()
+
+    return await asyncio.wait_for(_fetch(), timeout=_client_deadline())
 
 
 async def explain(

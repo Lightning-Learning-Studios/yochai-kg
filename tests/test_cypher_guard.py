@@ -2,6 +2,7 @@
 import asyncio
 
 import pytest
+from neo4j import Query
 
 from gateway import config, neo4j_client, tools
 from gateway import cypher_guard as guard
@@ -77,6 +78,10 @@ class FakeSession:
         self._drv.rolled_back += 1
 
     async def run(self, cypher, params=None, **kw):
+        if isinstance(cypher, Query):
+            assert not hasattr(self, "_timeout")  # auto-commit session
+            self._timeout = cypher.timeout
+            cypher = cypher.text
         assert isinstance(cypher, str)
         d = self._drv
         d.calls.append({"cypher": cypher, "params": dict(params or {}), "mode": self._mode,
@@ -350,6 +355,8 @@ async def test_curated_operations_refused_before_opening_a_transaction(drv, quer
         await neo4j_client.read(query)
     with pytest.raises(ValueError):
         await neo4j_client.read_with_vector(query, [0.1])
+    with pytest.raises(ValueError):
+        await neo4j_client.public_read(query)
     assert drv.started == 0 and not drv.calls
 
 
@@ -370,3 +377,22 @@ async def test_failed_or_cancelled_read_rolls_back(drv):
         with pytest.raises(type(error)):
             await neo4j_client.read("RETURN 1")
     assert drv.started == drv.rolled_back == 2
+
+
+async def test_public_lookups_and_vector_queries_use_guarded_auto_commit(drv):
+    from gateway import open_tools
+
+    drv.rows = [{"title": "Torah"}]
+    statement = "MATCH (t:Text) WHERE t.title = $title RETURN t.title AS title"
+    params = {"title": "create or delete"}
+    assert await open_tools._read(statement, params) == drv.rows
+    vector_query = "CALL db.index.vector.queryNodes('idx', $n, $embedding) YIELD node RETURN node"
+    assert await open_tools._gated_vector(vector_query, [0.1], {"n": 1}) == drv.rows
+    assert drv.started == drv.rolled_back == 0
+    assert len(drv.calls) == 2
+    assert drv.calls[0]["params"] == params
+    assert drv.calls[1]["params"] == {"embedding": [0.1], "n": 1}
+    for call in drv.calls:
+        assert call["mode"] == "READ"
+        assert call["timeout"] == config.NEO4J_QUERY_TIMEOUT_SECONDS
+        assert not call["kwargs"]

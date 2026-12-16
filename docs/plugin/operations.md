@@ -19,7 +19,7 @@ The two servers share the code and the Neo4j database. They do not share a proce
 
 The public endpoint exposes fixed operations. It passes user values as query parameters. The shared MCP client checks curated queries before opening a graph transaction. The only permitted procedures are the Neo4j full-text and vector index lookups. The developer gateway also checks the execution plan of each caller-supplied query.
 
-The MCP client uses explicit read transactions. It rolls back after a successful read, a partial result, an error or cancellation. The two gateways have no graph commit step. This applies to Neo4j only. The optional usage counters use a separate store.
+The public MCP runs fixed queries in auto-commit READ sessions with a query timeout. The developer MCP uses explicit read transactions. It rolls back after a successful read, a partial result, an error or cancellation. This applies to Neo4j only. The optional usage counters use a separate store.
 
 These controls apply inside the MCP processes. They do not change database permissions or the access of other Yochai services. Keep database credentials private.
 
