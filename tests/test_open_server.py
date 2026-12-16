@@ -319,3 +319,67 @@ def test_midnight_rotates_analytics_without_resetting_quota():
 def test_body_limit_includes_exact_boundary():
     c = _gated()
     assert c.post("/mcp", content=b" " * config.OPEN_MAX_BODY_BYTES).status_code == 200
+
+
+def test_mcp_methods_share_one_ip_budget(monkeypatch):
+    monkeypatch.setattr(config, "OPEN_TRUST_REAL_IP", True)
+    client = _gated()
+    first = {"x-real-ip": "192.0.2.1"}
+    assert client.get("/mcp", headers=first).status_code == 200
+    assert client.post("/mcp", json={}, headers=first).status_code == 200
+    for method in ("GET", "DELETE", "OPTIONS", "POST"):
+        reply = client.request(method, "/mcp/", headers=first)
+        assert reply.status_code == 429
+        assert int(reply.headers["retry-after"]) > 0
+    assert client.get("/healthz", headers=first).status_code == 200
+    assert client.get("/mcp", headers={"x-real-ip": "192.0.2.2"}).status_code == 200
+
+
+def test_oversized_requests_count_towards_the_ip_budget():
+    client = _gated(per_minute=1)
+    oversized = b"x" * (config.OPEN_MAX_BODY_BYTES + 1)
+    assert client.post("/mcp", content=oversized).status_code == 413
+    assert client.post("/mcp", content=oversized).status_code == 429
+    assert client.post("/mcp", json={}).status_code == 429
+
+
+def test_production_default_windows():
+    limiter = RateLimiter(240, 40_000)
+    for i in range(240):
+        assert limiter.check("a", now=0)[0]
+    assert not limiter.check("a", now=59)[0]
+    assert limiter.check("a", now=60)[0]
+    assert all(limiter.check("b", now=i * 2)[0] for i in range(40_000))
+    assert not limiter.check("b", now=80_000)[0]
+    assert limiter.check("b", now=86_400)[0]
+
+
+def test_public_graph_queries_are_fixed_read_templates():
+    """Review new template fragments and procedure calls before exposing them on the public server."""
+    import ast
+
+    from gateway.neo4j_client import _refuse_writes
+
+    module = ast.parse((ROOT / "gateway/open_tools.py").read_text())
+    fragments = {"_TU_RETURN": T._TU_RETURN, "_SU_RETURN": T._SU_RETURN, "_C_SHORT": T._C_SHORT}
+    queries = []
+    for call_node in ast.walk(module):
+        if not isinstance(call_node, ast.Call) or not isinstance(call_node.func, ast.Name):
+            continue
+        if call_node.func.id not in {"_read", "_gated_vector"}:
+            continue
+        template = call_node.args[0]
+        parts = template.values if isinstance(template, ast.JoinedStr) else [template]
+        query = ""
+        for part in parts:
+            if isinstance(part, ast.Constant):
+                query += part.value
+            else:
+                assert isinstance(part, ast.FormattedValue) and isinstance(part.value, ast.Name), call_node.lineno
+                assert part.format_spec is None and part.conversion == -1
+                query += fragments[part.value.id]
+        queries.append(query)
+        _refuse_writes(query)
+        for procedure in re.findall(r"\bCALL\s+(\S+?)(?=\s|\(|$)", query, flags=re.IGNORECASE):
+            assert procedure in {"db.index.vector.queryNodes", "db.index.fulltext.queryNodes"}
+    assert queries

@@ -437,8 +437,12 @@ class OpenGate:
             return await self.app(scope, receive, send)
         if self._flusher is None:
             self._flusher = asyncio.get_running_loop().create_task(flush_usage_forever(self.usage))
-        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        # One budget for all MCP transport methods, including cached replies and errors.
+        address = _address(scope)
+        allowed, wait = self.limiter.check(address)
         if scope["method"] != "POST":
+            if not allowed:
+                return await self._rate_limited(send, None, wait)
             return await self.app(scope, receive, send)
 
         body = b""
@@ -450,19 +454,19 @@ class OpenGate:
             body += message.get("body", b"")
             more = message.get("more_body", False)
             if len(body) > config.OPEN_MAX_BODY_BYTES:
+                if not allowed:
+                    return await self._rate_limited(send, None, wait)
                 return await self._refuse(send, 413, None, "The request is too large.", None)
 
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         meta = rpc_meta(body)
-        address = _address(scope)
         caller = self.usage.caller_id(address)
         client = client_label(headers.get("user-agent"), meta.get("client_name"))
         T.current_client.set(client)   # tags the links in this request's results
-        allowed, wait = self.limiter.check(address)
         if not allowed:
             self.usage.record(rpc_method=meta.get("method"), tool=meta.get("tool"), client=client, caller=caller,
                               ok=False, latency_ms=0)
-            return await self._refuse(send, 429, meta.get("id"),
-                                      f"Too many requests from this network. Try again in {wait} seconds.", wait)
+            return await self._rate_limited(send, meta.get("id"), wait)
         if self.in_flight >= config.OPEN_MAX_IN_FLIGHT:
             return await self._refuse(send, 503, meta.get("id"),
                                       "Yochai is handling many requests. Try again in a few seconds.", 5)
@@ -495,6 +499,9 @@ class OpenGate:
             self.in_flight -= 1
             self.usage.record(rpc_method=meta.get("method"), tool=meta.get("tool"), client=client, caller=caller,
                               ok=status < 400 and not tool_error, latency_ms=int((time.monotonic() - started) * 1000))
+
+    async def _rate_limited(self, send, rpc_id: Any, wait: int) -> None:
+        await self._refuse(send, 429, rpc_id, f"Too many requests from this network. Try again in {wait} seconds.", wait)
 
     @staticmethod
     async def _refuse(send, status: int, rpc_id: Any, message: str, retry_after: int | None) -> None:

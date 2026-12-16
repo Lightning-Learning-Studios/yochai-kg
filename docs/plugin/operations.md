@@ -56,6 +56,7 @@ The address is permanent once a directory lists the plugin. Do not submit with a
 | `DEEPINFRA_API_KEY` | Yes | none | Turns a search into a vector. Without it, search falls back to word matching. |
 | `OPEN_NEO4J_MAX_POOL` | No | 8 | Most database connections this server may hold |
 | `OPEN_DB_CONCURRENCY` | No | 6 | Most database queries at one time |
+| `OPEN_TRUST_REAL_IP` | No | false | The Railway start command enables this option and disables Uvicorn proxy rewriting. Enable only if the ingress replaces X-Real-IP. |
 | `OPEN_RATE_PER_MINUTE` | No | 240 | Requests per network address per minute |
 | `OPEN_RATE_PER_DAY` | No | 40000 | Requests per network address per day |
 | `OPEN_MAX_IN_FLIGHT` | No | 48 | Most requests in progress on the whole server |
@@ -65,6 +66,10 @@ The address is permanent once a directory lists the plugin. Do not submit with a
 | `OPEN_STATS_TOKEN` | No | empty | Turns on the `/stats` page for a caller that sends this token |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | No | empty | Saves daily usage counts. Needs `migrations/003_open_usage.sql`. |
 | `YOCHAI_APP_URL` | No | `https://www.yochai.wiki` | The site that passage links open |
+
+Every HTTP method on `/mcp` uses one budget per incoming IP address. Each request counts once, including a cache hit, an invalid request or an oversized body. A client over budget receives HTTP 429 and a `Retry-After` delay in seconds. Other paths such as the health check and the public feed have separate purposes and do not use this budget.
+
+The windows cover the previous 60 seconds and 24 hours. The daily change of the analytics identifier does not reset them. Each process has its own counters. A restart clears the counters. Use a shared limiter at the ingress if you need one budget across replicas.
 
 Claude and ChatGPT send requests from shared addresses on behalf of many people. For this reason the limits per address are high. The limit on database queries at one time is the real protection for the Yochai app.
 
