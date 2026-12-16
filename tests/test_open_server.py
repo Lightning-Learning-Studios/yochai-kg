@@ -281,19 +281,6 @@ def test_public_skills_feed_matches_the_shelf(client):
     assert client.get("/skills/..%2Fsecret.md").status_code == 404
 
 
-def test_health_icon_and_hidden_stats(client):
-    assert client.get("/healthz").json()["ok"] is True
-    assert client.get("/icon.png").headers["content-type"] == "image/png"
-    assert client.get("/stats").status_code == 404         # off unless a token is set
-
-
-def test_openai_domain_challenge(client, monkeypatch):
-    assert client.get("/.well-known/openai-apps-challenge").status_code == 404
-    monkeypatch.setattr(config, "OPENAI_APPS_CHALLENGE", "token-123")
-    r = client.get("/.well-known/openai-apps-challenge")
-    assert r.status_code == 200 and r.text == "token-123"
-
-
 def test_feed_identifies_only_community_skills_from_create(client, tmp_path, monkeypatch):
     from gateway import shelf
 
@@ -316,3 +303,16 @@ def test_feed_identifies_only_community_skills_from_create(client, tmp_path, mon
     assert len(rows) == 5
     assert {s["name"]: s["source_method_id"] for s in rows if "source_method_id" in s} == {"published": uid.lower()}
     assert client.get("/skills/published.md").text == "Study text.\n"
+
+
+def test_health_icon_and_hidden_stats(client):
+    assert client.get("/healthz").json()["ok"] is True
+    assert client.get("/icon.png").headers["content-type"] == "image/png"
+    assert client.get("/stats").status_code == 404         # off unless a token is set
+
+
+def test_openai_domain_challenge(client, monkeypatch):
+    assert client.get("/.well-known/openai-apps-challenge").status_code == 404
+    monkeypatch.setattr(config, "OPENAI_APPS_CHALLENGE", "token-123")
+    r = client.get("/.well-known/openai-apps-challenge")
+    assert r.status_code == 200 and r.text == "token-123"
