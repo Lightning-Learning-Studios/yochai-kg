@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from gateway import config, open_server
+from gateway import config, open_server, shelf
 from gateway import open_tools as T
 from gateway.limits import RateLimiter, Usage
 from gateway.refs import Catalog, TextInfo
@@ -135,6 +135,10 @@ def test_skill_shelf_tools(client):
     listing = call(client, "list_skills")["structuredContent"]
     names = {s["name"] for s in listing["skills"]}
     assert "weekly-portion" in names and "hasidic-lens" not in names      # held skills are not served
+    descriptions = {s["name"]: s["description"] for s in listing["skills"]}
+    for skill in shelf.load_all().values():
+        if skill.kind == "core":
+            assert descriptions[skill.name] == skill.description, skill.name
     loaded = call(client, "load_skill", {"name": "weekly portion"})["structuredContent"]
     assert loaded["found"] and loaded["name"] == "weekly-portion" and "get_jewish_calendar" in loaded["instructions"]
     missing = call(client, "load_skill", {"name": "hasidic-lens"})["structuredContent"]
@@ -188,6 +192,10 @@ def test_get_passage_by_plain_reference(client, graph):
 def test_get_passage_range_and_talmud_page(client, graph):
     data = call(client, "get_passage", {"reference": "Genesis 22:1-2"})["structuredContent"]
     assert [s["reference"] for s in data["segments"]] == ["Genesis 22:1", "Genesis 22:2"]
+    first, second = data["segments"]
+    assert first["link"] == data["link"]
+    assert first["link"].startswith(f"{config.APP_URL}/p/bereishit_22_1?")
+    assert second["link"].startswith(f"{config.APP_URL}/p/bereishit_22_2?")
     page = call(client, "get_passage", {"reference": "Berachos 2a"})["structuredContent"]
     assert page["reference"] == "Berakhot 2a" and len(page["segments"]) == 2
     assert "machine translation by Dicta" in page["translation_source"]
