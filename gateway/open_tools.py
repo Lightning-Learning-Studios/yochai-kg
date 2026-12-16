@@ -572,7 +572,7 @@ _BASE = re.compile(rf"(?: on |, )({_BOOK}) (?:Daf )?({_LOCATION})(?::[0-9]+)?$")
 _REVERSE = re.compile(rf"\bMishnah (\d{{1,3}}:\d{{1,3}}) of ({_BOOK})\b")
 
 
-def _citation_target(passages: list[M.Passage], terms: set[str]) -> str | None:
+def _citation_options(passages: list[M.Passage], terms: set[str]) -> list[tuple[str, bool]]:
     """Rank commentary anchors and citations near matching words. Count each work once per location."""
     witnesses: dict[str, set[str]] = {}
     evidence: dict[str, int] = {}
@@ -613,7 +613,13 @@ def _citation_target(passages: list[M.Passage], terms: set[str]) -> str | None:
         ref for ref in witnesses
         if len(witnesses[ref]) >= 2 or evidence[ref] >= 4 or (len(terms) == 2 and evidence[ref] == 3)
     )
-    return max(eligible, key=weight, default=None)
+    # A translated verse can share few words with the quoted translation.
+    # Require three independent works and a near-complete quotation to
+    # consider that exception. A whole Talmud page is too broad for it.
+    return [
+        (ref, ":" in ref and len(witnesses[ref]) >= 3 and evidence[ref] >= 2 * len(terms))
+        for ref in sorted(eligible, key=weight, reverse=True)[:2]
+    ]
 
 
 def _recovery_terms(q: str) -> set[str]:
@@ -633,40 +639,73 @@ def _word_hits(body: str, terms: set[str]) -> int:
 
 
 async def recover_primary(first: M.SearchPassagesResult, scope: str | None, n: int, search, lookup):
-    """Allow one bounded retry. Require evidence in the primary passage itself."""
+    """Try at most two lookups within the shared deadline. Keep the first verified hit."""
     q = first.query
-    alt = _translation_query(q)
+    # Remove the request for a citation, keeping the actual quoted words.
+    # Preserve the original query for the first pass and the returned result.
+    focus = re.sub(
+        r"^(?:where (?:does it say|is it written|can I find|do we learn)|"
+        r"what (?:is the source for|verse says|passage says)|"
+        r"(?:show|give) me (?:the )?(?:source|passage|verse) (?:for|about))\b"
+        r"(?: that)?[\s:]+", "", q, flags=re.IGNORECASE,
+    ).strip(' "“”?.')
+    alt = _translation_query(focus or q)
     terms = _recovery_terms(alt)
     if len(terms) < 2 or first.suggestions or (scope and not first.text):
         return first
     best = max((_coverage(p, terms) for p in first.passages[:3] if _primary(p)), default=0)
-    reference = None if scope else _citation_target(first.passages, terms)
+    options = [] if scope else _citation_options(first.passages, terms)
     # A primary text can itself quote a biblical verse. Keep the quoting
     # passage alongside the verse, even if both have all the requested words.
-    if best == len(terms) and (not reference or ":" not in reference):
-        return first
+    if best == len(terms):
+        options = [option for option in options if ":" in option[0]]
+        if not options:
+            return first
+    prefer_translation = len(set(_terms(q)) - set(_terms(alt))) >= 2
     # When several words have a translation variant, try the translated
     # phrase before following a potentially tangential prose citation.
-    if len(set(_terms(q)) - set(_terms(alt))) >= 2:
+    if prefer_translation:
         alt = " ".join(t for t in alt.split() if t not in {"is", "like"})
-        reference = None
-    if not reference and alt == q and q.isascii() and (not scope or not first.passages):
-        alt = " ".join(_terms(q))
-    candidates = []
-    try:
-        if reference:
-            source = await lookup(reference)
-            candidates = [p.model_copy(update={
-                "text_title": source.text_title, "author": source.author, "category": source.category,
-                "translation_source": p.translation_source or source.translation_source,
-            }) for p in source.segments if _primary(p)]
-        elif alt and alt != q:
-            retry = await search(alt, scope, SEARCH_DEFAULT)
-            candidates = [p for p in retry.passages if _primary(p)]
-    except (Busy, ValueError):
-        return first
+    if alt == focus and q.isascii() and (not scope or not first.passages):
+        keywords = " ".join(_terms(focus))
+        if keywords and (focus == q or not options):
+            alt = keywords
+    if best == len(terms):
+        alt = q
+    # Keep search and lookup separate. A failed alternate wording can still
+    # supply a citation, and a weak citation can leave room for a keyword search.
+    attempts: list[tuple[str | None, bool]] = list(options)
+    if alt and alt != q:
+        attempts.insert(0 if prefer_translation else 1, (None, False))
+    for _ in range(2):
+        if not attempts:
+            break
+        ref, corroborated = attempts.pop(0)
+        try:
+            if ref:
+                source = await lookup(ref)
+                candidates = [p.model_copy(update={
+                    "text_title": source.text_title, "author": source.author, "category": source.category,
+                    "translation_source": p.translation_source or source.translation_source,
+                }) for p in source.segments if _primary(p)]
+            else:
+                retry = await search(alt, scope, SEARCH_DEFAULT)
+                candidates = [p for p in retry.passages if _primary(p)]
+                if not scope and not attempts:
+                    attempts.extend(_citation_options(retry.passages, terms)[:1])
+        except (Busy, ValueError):
+            return first
+        found = _promote(first, candidates, terms, best, n, corroborated)
+        if found is not first:
+            return found
+    return first
+
+
+def _promote(first: M.SearchPassagesResult, candidates: list[M.Passage], terms: set[str],
+             best: int, n: int, corroborated: bool) -> M.SearchPassagesResult:
     top = max((_coverage(p, terms) for p in candidates), default=0)
-    if top < max(2, best, (len(terms) + 1) // 2) or (top == best and top < len(terms)):
+    translated = corroborated and len(terms) >= 3 and top >= 1 and len(candidates) == 1
+    if not translated and (top < max(2, best, (len(terms) + 1) // 2) or (top == best and top < len(terms))):
         return first
     # Retain up to two independently matching works when both quote the same phrase.
     existing = {p.reference for p in first.passages[:3]}
@@ -677,12 +716,12 @@ async def recover_primary(first: M.SearchPassagesResult, scope: str | None, n: i
             existing.add(p.reference)
     # Prefer excerpts with the matching words near the start.
     additions.sort(key=lambda p: -_word_hits((p.english or "")[:120] + " " + (p.hebrew or "")[:120], terms))
-    if not additions:
+    if not additions or (top <= best and n == 1):
         return first
     additions = additions[:2] if top > best else additions[:1]
     promoted = {p.reference for p in additions}
     ordered = [p for p in first.passages if p.reference not in promoted]
-    # On a tie keep the original first result.
+    # Keep the first result when the translation has weaker word overlap.
     insert_at = 0 if top > best else 1
     ordered[insert_at:insert_at] = additions
     merged, seen, size = [], set(), 0

@@ -58,10 +58,15 @@ async def test_weak_keyword_retry_can_fail_without_losing_results():
     retry.assert_awaited_once_with("welcoming guests", None, 6)
 
 
+def citation_target(passages, terms):
+    choices = T._citation_options(passages, terms)
+    return choices[0][0] if choices else None
+
+
 def test_require_distinct_works_for_a_repeated_reference():
     p = passage("book", "Book 1", "Genesis 1:2 and Genesis 1:2")
-    assert T._citation_target([p, p], {"light", "dark"}) is None
-    assert T._citation_target([p, passage("other", "Other 1", "Genesis 1:2")], {"light", "dark"}) == "Genesis 1:2"
+    assert citation_target([p, p], {"light", "dark"}) is None
+    assert citation_target([p, passage("other", "Other 1", "Genesis 1:2")], {"light", "dark"}) == "Genesis 1:2"
     assert T._translation_query("lying down") == "lying down"
 
 
@@ -78,14 +83,14 @@ def test_citation_aliases_count_independent_works_even_after_an_earlier_excerpt(
         passage("one", "Book 2", "See Vayikra 3:1"),
         passage("two", "Other 1", "See Leviticus 3:1"),
     ]
-    assert T._citation_target(excerpts, {"offering", "peace"}) == "Leviticus 3:1"
+    assert citation_target(excerpts, {"offering", "peace"}) == "Leviticus 3:1"
 
 
 def test_rank_citations_near_the_quote_and_preserve_multiword_names():
     text = "Genesis 1:1 " + "x" * 200 + " buying a field (Bava Batra 42a)"
-    assert T._citation_target([passage("one", "One", text)], {"buying", "field"}) == "Bava Batra 42a"
+    assert citation_target([passage("one", "One", text)], {"buying", "field"}) == "Bava Batra 42a"
     text = "Mishnah 2:1 of Avos, choose a straight path"
-    assert T._citation_target([passage("one", "One", text)], {"path", "choose"}) == "Pirkei Avot 2:1"
+    assert citation_target([passage("one", "One", text)], {"path", "choose"}) == "Pirkei Avot 2:1"
 
 
 async def test_keyword_retry_keeps_two_sources_and_budget():
@@ -123,3 +128,35 @@ async def test_promote_a_late_hit_only_once():
     found = await T.recover_primary(first, None, 6, retry, AsyncMock())
     assert found.passages == [hit, *comments]
     assert first.passages == [*comments, hit]
+
+
+async def test_follow_a_citation_from_the_keyword_retry():
+    first = result("Where is it written that rivers run uphill?")
+    comment = passage("gloss", "Gloss on Genesis 1:3:1", "rivers run uphill")
+    retry = AsyncMock(return_value=result("rivers run uphill", comment))
+    hit = passage("bereishit", "Genesis 1:3", "rivers run uphill")
+    lookup = AsyncMock(return_value=M.PassageResult(reference=hit.reference, found=True, segments=[hit]))
+    found = await T.recover_primary(first, None, 6, retry, lookup)
+    retry.assert_awaited_once_with("rivers run uphill", None, 6)
+    lookup.assert_awaited_once_with("Genesis 1:3")
+    assert found.passages == [hit] and found.query == first.query
+
+
+async def test_translation_exception_requires_three_works_and_some_source_evidence():
+    comments = [passage(f"work-{i}", "Work", "rivers run uphill (Genesis 1:3)") for i in range(3)]
+    hit = passage("bereishit", "Genesis 1:3", "rivers flow upwards")
+    lookup = AsyncMock(return_value=M.PassageResult(reference=hit.reference, found=True, segments=[hit]))
+    for count in (2, 3):
+        first = result("rivers run uphill", *comments[:count])
+        found = await T.recover_primary(first, None, 6, AsyncMock(), lookup)
+        assert (hit in found.passages) == (count == 3)
+    hit.english = "different words"
+    assert await T.recover_primary(first, None, 6, AsyncMock(), lookup) is first
+
+
+async def test_failed_lookups_stop_after_two_attempts():
+    comments = [passage(f"work-{i}", f"Gloss on Genesis 1:{i}:1", "rivers run uphill") for i in range(1, 4)]
+    first = result("rivers run uphill", *comments)
+    lookup = AsyncMock(return_value=M.PassageResult(reference="Genesis 1:1", found=False))
+    assert await T.recover_primary(first, None, 6, AsyncMock(), lookup) is first
+    assert lookup.await_count == 2
