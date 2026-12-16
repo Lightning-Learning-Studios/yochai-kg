@@ -49,6 +49,8 @@ def test_initialize(client):
                                         "clientInfo": {"name": "pytest", "version": "0"}}).json()["result"]
     assert result["serverInfo"]["name"] == "yochai-jewish-texts"
     assert "not a rabbinic authority" in result["instructions"]
+    assert "matching segment" in result["instructions"]
+    assert "verified attribution" in result["instructions"]
 
 
 def test_exactly_the_planned_tools_and_no_raw_query_door(tools):
@@ -292,3 +294,82 @@ def test_openai_domain_challenge(client, monkeypatch):
     monkeypatch.setattr(config, "OPENAI_APPS_CHALLENGE", "token-123")
     r = client.get("/.well-known/openai-apps-challenge")
     assert r.status_code == 200 and r.text == "token-123"
+
+
+def test_passage_schema_exposes_citation(tools):
+    for tool in tools:
+        definitions = tool["outputSchema"].get("$defs", {})
+        if "Passage" in definitions:
+            assert "citation" in definitions["Passage"]["properties"]
+
+
+def test_exact_line_citations_and_cache(client, graph):
+    for line, english in [(1, "From when"), (2, "Until"), (1, "From when")]:
+        ref = f"Berakhot 2a:{line}"
+        result = call(client, "get_passage", {"reference": ref})["structuredContent"]
+        segment, = result["segments"]
+        assert segment["english"].startswith(english)
+        assert segment["reference"] == ref
+        assert segment["link"].startswith(f"{config.APP_URL}/p/bavli-berakhot_3_{line}?")
+        assert segment["citation"] == f"[{ref}]({segment['link']})"
+
+
+def test_verse_and_selected_commentators_share_one_read(client, graph, monkeypatch):
+    read = T._read
+    queries = []
+
+    async def notes(query, params):
+        queries.append(query)
+        if "CONNECTS_TO" in query:
+            assert params["ids"] == ["bereishit_22_2"]
+            return [{"canonical_id": f"{slug}_22_2_1", "text_slug": slug, "english_text": slug}
+                    for slug in ("rashi-on-genesis", "ramban-on-genesis", "sforno-on-genesis")]
+        return await read(query, params)
+
+    monkeypatch.setattr(T, "_read", notes)
+    args = {"reference": "Genesis 22:2", "commentators": ["Rashi", "Ramban", "Radak"]}
+    result = call(client, "get_passage", args)["structuredContent"]
+    assert len(queries) == 2
+    assert "Radak" in result["commentary"]["message"]
+    assert [p["id"] for p in result["commentary"]["commentaries"]] == [
+        "rashi-on-genesis_22_2_1", "ramban-on-genesis_22_2_1"]
+    plain = call(client, "get_passage", {"reference": args["reference"]})["structuredContent"]
+    assert not plain.get("commentary") and len(queries) == 2
+
+
+def test_page_and_map_share_lines(client, graph, monkeypatch):
+    read = T._read
+    queries = []
+
+    async def discussion(query, params):
+        queries.append(query)
+        if "LOCATED_IN" in query:
+            assert params["ids"] == ["bavli-berakhot_3_1", "bavli-berakhot_3_2"]
+            return [{"id": "sugya_1", "reference": "Berakhot 2a", "kind": None, "driving_question": "When?",
+                     "conclusion": None, "conclusion_status": None, "at": params["ids"][1]}]
+        if "PART_OF" in query:
+            return []
+        return await read(query, params)
+
+    monkeypatch.setattr(T, "_read", discussion)
+    result = call(client, "get_passage", {"reference": "Berakhot 2a", "include_discussion": True})["structuredContent"]
+    assert len(queries) == 3
+    assert result["discussion"]["discussions"][0]["link"] == result["segments"][1]["link"]
+    assert result["link"] != result["segments"][1]["link"]
+
+
+def test_course_context_is_optional(client, graph, monkeypatch):
+    async def concept_rows(query, params):
+        assert params["id"] == "cluster_1"
+        if "RETURN c.name AS name" in query or "gateway_insight" in query:
+            return [{"canonical_id": "cluster_1", "name": "Repentance"}]
+        if "CANONICAL_REL" in query and params["rel"] == "CONTRADICTS":
+            return [{"canonical_id": "cluster_2", "name": "Another view"}]
+        return []
+
+    monkeypatch.setattr(T, "_read", concept_rows)
+    args = {"concept_id": "cluster_1", "include_context": True}
+    result = call(client, "get_concept_sources", args)["structuredContent"]
+    assert result["concept"]["name"] == result["learning_path"]["name"] == "Repentance"
+    assert result["contrasts"]["related"][0]["concept_id"] == "cluster_2"
+    assert not call(client, "get_concept_sources", {"concept_id": "cluster_1"})["structuredContent"].get("concept")

@@ -45,13 +45,15 @@ ICON = Path(__file__).resolve().parent.parent / "plugin" / ".claude-plugin" / "i
 mcp = FastMCP(
     "yochai-jewish-texts",
     instructions=(
-        "Yochai is a library of more than 1,000 Jewish texts in Hebrew and English: Tanakh, Mishnah, Talmud, "
-        "Midrash, law codes, philosophy, Kabbalah, Hasidut and their commentaries, joined by a map of about "
-        "17,600 concepts. The tools find and quote real passages, show commentaries and cross-references, map "
-        "Talmud discussions, trace how ideas relate, and report the Jewish calendar. Every passage comes with "
-        "its reference, the source of its English translation and a link to read it on yochai.wiki. When you "
-        "cite a passage, use the link the tool returned for it and name the translation. Do not write links "
-        "from memory. Yochai is a study aid, not a rabbinic authority."
+        "Use these public Yochai tools for Jewish texts and the Jewish calendar. Verify sources before answering. "
+        "Answer directly in natural English. Ask only if missing information changes the answer. "
+        "Use get_passage with commentators or include_discussion for a combined reading. "
+        "For courses use get_concept_sources with include_context. Reuse returned text and links. "
+        "Quote only visible words. Cite each quote with the matching segment citation or line link and name the "
+        "translation. A page link opens the first line. Check multi-line excerpts against the exact lines. "
+        "Label paraphrases and your own translations. Distinguish a related teaching from a verified attribution. "
+        "If a search misses, say what you could not verify. Do not invent references or show failed translations. "
+        "Yochai is a study aid, not a rabbinic authority."
     ),
     website_url="https://www.yochai.wiki",
     stateless_http=True,
@@ -110,12 +112,16 @@ async def search_passages(
 
 
 @tool("get_passage", "Read a passage")
-async def get_passage(reference: Ref) -> M.PassageResult:
-    """Use this when the user names a specific verse, chapter, Mishnah or Talmud page and wants to read or check
-    it. Returns the exact text in Hebrew and English with a link. Accepts a single verse, a range such as
-    'Genesis 22:1-19', a whole chapter, or a Talmud page. When you cite the passage, use the link in the result
-    and name its translation. Do not write a link from memory."""
-    return await T.get_passage(reference)
+async def get_passage(
+    reference: Ref,
+    commentators: Annotated[list[Annotated[str, Field(min_length=1, max_length=80)]] | None,
+                           Field(max_length=4, description="Optional. Up to four names, such as Rashi and Ramban. Covers the first 12 lines.")] = None,
+    include_discussion: Annotated[bool, Field(description="Include the argument map for the returned Talmud lines.")] = False,
+) -> M.StudyPassageResult:
+    """Use this when the user asks for a verse, range, chapter or Talmud page. Get the text and selected
+    commentaries or a Talmud argument map in one call. Each segment has its own citation. The map can omit
+    arguments, so check the page text too."""
+    return await T.study_passage(reference, commentators, include_discussion)
 
 
 @tool("get_commentaries", "Read commentaries on a passage")
@@ -195,10 +201,11 @@ async def get_learning_path(concept_id: ConceptId) -> M.LearningPathResult:
 async def get_concept_sources(
     concept_id: ConceptId,
     limit: Annotated[int | None, Field(description="How many passages to return. Default 5, maximum 10.")] = None,
-) -> M.ConceptSourcesResult:
+    include_context: Annotated[bool, Field(description="Include the concept, learning order and contrasting ideas for a course.")] = False,
+) -> M.CourseSourcesResult:
     """Use this when the user wants the primary texts behind a concept. Returns the passages that ground it, in
     Hebrew and English, drawn from different texts where possible."""
-    return await T.get_concept_sources(concept_id, limit)
+    return await T.course_sources(concept_id, limit, include_context)
 
 
 @tool("browse_themes", "Browse the map of Jewish thought")

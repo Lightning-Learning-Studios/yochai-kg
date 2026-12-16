@@ -123,7 +123,7 @@ _TRACTATE_VARIANTS: dict[str, tuple[str, ...]] = {
 _FILLER = re.compile(
     r"\b(talmud|bavli|babylonian|tractate|masechet|masekhet|maseches|the|book\s+of|sefer|parashat|parshat)\b", re.IGNORECASE
 )
-_SLUG_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:_\d+){1,3}$")
+_SLUG_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:_[a-z0-9]+(?:-[a-z0-9]+)*){0,7}_\d+$")
 _DAF_LINE = re.compile(r"(?:\bdaf\s*)?(\d{1,3})\s*([ab])\s*[:.]\s*(\d{1,3})\s*$", re.IGNORECASE)
 _DAF = re.compile(r"(?:\bdaf\s*)?(\d{1,3})\s*([ab])(?:\s*-\s*(?:(\d{1,3})\s*)?([ab]))?\s*$", re.IGNORECASE)
 _CH_V = re.compile(r"(\d{1,3})\s*[:.,]\s*(\d{1,3})(?:\s*[:.]\s*(\d{1,3}))?(?:\s*-\s*(\d{1,3}))?\s*$")
@@ -378,5 +378,5 @@ def label_for_id(canonical_id: str, catalog: Catalog) -> str:
     if not nums:
         return title
     if catalog.is_daf_text(slug) and nums[0].isdigit():
-        return f"{title} {daf_label(int(nums[0]))}"
+        return f"{title} {daf_label(int(nums[0]))}" + "".join(f":{part}" for part in nums[1:])
     return f"{title} {':'.join(nums)}"

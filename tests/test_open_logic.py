@@ -208,7 +208,7 @@ def test_links_and_labels():
     assert T._pretty_id("meor-einayim_vayera_6", catalog) == "Me'or Einayim, Vayera 6"
     assert T._pretty_id("bereishit_22_2", catalog) == "Genesis 22:2"
     assert T._window_label([{"id": "bereishit_22_3"}, {"id": "bereishit_22_6"}], catalog) == "Genesis 22:3-6"
-    assert T._window_label([{"id": "bavli-shabbat_253_13"}, {"id": "bavli-shabbat_253_15"}], catalog) == "Shabbat 127a"
+    assert T._window_label([{"id": "bavli-shabbat_253_13"}, {"id": "bavli-shabbat_253_15"}], catalog) == "Shabbat 127a:13-15"
 
 
 def test_shorten_cuts_at_a_word_and_marks_the_cut():
@@ -224,3 +224,15 @@ def test_links_name_the_app_that_asked():
     finally:
         T.current_client.reset(token)
     assert "utm_content=other" in T.link_for("bereishit_1_1")
+
+
+def test_search_lines_keep_separate_links_credits_and_visible_offsets():
+    catalog = Catalog([TextInfo("bavli-shabbat", "Shabbat", "talmud_bavli")])
+    window = [{"id": "bavli-shabbat_207_7", "he": "א", "en": "First", "src": "sefaria"},
+              {"id": "bavli-shabbat_207_8", "he": "", "en": "Second", "src": "dicta"},
+              {"id": "bavli-shabbat_207_9", "he": "ב", "en": "Third"}]
+    a, b = T._line_citations(window, catalog, "א […]", "First Second […]")
+    assert a.english_start == a.hebrew_start == 0
+    assert b.english_start == 6 and b.hebrew_start is None
+    assert b.reference == "Shabbat 104a:8" and "/p/bavli-shabbat_207_8?" in b.link
+    assert "Dicta" in b.translation_source and "Sefaria" in a.translation_source
