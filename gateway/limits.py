@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import math
 import os
 import secrets
 import time
@@ -55,8 +56,7 @@ class TTLCache:
 class RateLimiter:
     """Sliding one-minute window plus a rolling 24-hour budget per caller.
 
-    Claude and ChatGPT call from shared addresses on behalf of many people, so
-    the defaults are generous. The concurrency gate is the real safeguard."""
+    Clients that share one incoming IP address share both budgets."""
 
     def __init__(self, per_minute: int, per_day: int):
         self.per_minute, self.per_day = per_minute, per_day
@@ -75,10 +75,11 @@ class RateLimiter:
             m.popleft()
         while d and d[0] <= now - 86400:
             d.popleft()
-        if len(m) >= self.per_minute:
-            return False, max(1, int(60 - (now - m[0])) + 1)
-        if len(d) >= self.per_day:
-            return False, max(60, int(86400 - (now - d[0])) + 1)
+        # Both windows must have space before the next request can succeed.
+        retry_at = max(m[0] + 60 if len(m) >= self.per_minute else now,
+                       d[0] + 86400 if len(d) >= self.per_day else now)
+        if retry_at > now:
+            return False, max(1, math.ceil(retry_at - now))
         m.append(now)
         d.append(now)
         if now - self._last_sweep > 300:

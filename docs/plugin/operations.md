@@ -57,8 +57,8 @@ The address is permanent once a directory lists the plugin. Do not submit with a
 | `OPEN_NEO4J_MAX_POOL` | No | 8 | Most database connections this server may hold |
 | `OPEN_DB_CONCURRENCY` | No | 6 | Most database queries at one time |
 | `OPEN_TRUST_REAL_IP` | No | false | The Railway start command enables this option and disables Uvicorn proxy rewriting. Enable only if the ingress replaces X-Real-IP. |
-| `OPEN_RATE_PER_MINUTE` | No | 240 | Requests per network address per minute |
-| `OPEN_RATE_PER_DAY` | No | 40000 | Requests per network address per day |
+| `OPEN_RATE_PER_MINUTE` | No | 20 | Requests per IP address in 60 seconds |
+| `OPEN_RATE_PER_DAY` | No | 3000 | Requests per IP address in 24 hours |
 | `OPEN_MAX_IN_FLIGHT` | No | 48 | Most requests in progress on the whole server |
 | `OPEN_MIN_SCORE` | No | 0.76 | The lowest similarity a search result may have |
 | `OPEN_CACHE_SECONDS` | No | 900 | How long a result is remembered |
@@ -71,7 +71,7 @@ Every HTTP method on `/mcp` uses one budget per incoming IP address. Each reques
 
 The windows cover the previous 60 seconds and 24 hours. The daily change of the analytics identifier does not reset them. Each process has its own counters. A restart clears the counters. Use a shared limiter at the ingress if you need one budget across replicas.
 
-Claude and ChatGPT send requests from shared addresses on behalf of many people. For this reason the limits per address are high. The limit on database queries at one time is the real protection for the Yochai app.
+Claude and ChatGPT send requests from shared addresses on behalf of many people. Users on the same address share both limits.
 
 ## Pages the server shows
 
@@ -98,7 +98,7 @@ These counts cannot show how many different people use the plugin, or how many r
 | --- | --- | --- |
 | Tools answer "The library took too long to answer" | The graph is slow or busy | Check the Neo4j service. Lower `OPEN_DB_CONCURRENCY` if the Yochai app is affected. |
 | Search answers "these are word matches" | DeepInfra is down or the key is wrong | Check `DEEPINFRA_API_KEY` and the DeepInfra status page |
-| Many `429` answers | One address is over its limit | Check `/stats`. Raise `OPEN_RATE_PER_MINUTE` if the address is Claude or ChatGPT. |
+| Many `429` answers | One address is over its limit | Wait for the delay in `Retry-After` before sending another request. |
 | The Yochai app slows down | Public traffic is too heavy | Set `OPEN_MAX_IN_FLIGHT` to a low number, or stop the service. The app and the gateway keep running. |
 
 To turn the plugin server off, stop its Railway service. Nothing else depends on it.

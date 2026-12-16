@@ -343,15 +343,21 @@ def test_oversized_requests_count_towards_the_ip_budget():
     assert client.post("/mcp", json={}).status_code == 429
 
 
-def test_production_default_windows():
-    limiter = RateLimiter(240, 40_000)
-    for i in range(240):
-        assert limiter.check("a", now=0)[0]
-    assert not limiter.check("a", now=59)[0]
+def test_production_default_windows(monkeypatch):
+    import runpy
+
+    monkeypatch.delenv("OPEN_RATE_PER_MINUTE", raising=False)
+    monkeypatch.delenv("OPEN_RATE_PER_DAY", raising=False)
+    defaults = runpy.run_path(str(ROOT / "gateway/config.py"))
+    limiter = RateLimiter(defaults["OPEN_RATE_PER_MINUTE"], defaults["OPEN_RATE_PER_DAY"])
+    assert all(limiter.check("a", now=0)[0] for _ in range(20))
+    assert limiter.check("a", now=59) == (False, 1)
     assert limiter.check("a", now=60)[0]
-    assert all(limiter.check("b", now=i * 2)[0] for i in range(40_000))
-    assert not limiter.check("b", now=80_000)[0]
-    assert limiter.check("b", now=86_400)[0]
+    # Fill 150 minutes at 20 per minute. Both windows are full on the last call.
+    assert all(limiter.check("b", now=(i // 20) * 60)[0] for i in range(3000))
+    assert limiter.check("b", now=149 * 60) == (False, 86400 - 149 * 60)
+    assert limiter.check("b", now=86399) == (False, 1)
+    assert limiter.check("b", now=86400)[0]
 
 
 def test_public_graph_queries_are_fixed_read_templates():
