@@ -136,3 +136,17 @@ def test_key_helpers():
     assert normalize_key("  Me'or  Einayim ") == "meor-einayim"
     assert skeleton("berachos") == skeleton("berakhot")
     assert skeleton("kiddushin") == skeleton("kidushin")
+
+
+def test_one_line_of_a_talmud_page(catalog):
+    ref = catalog.parse("Berakhot 3a:2")
+    assert (ref.kind, ref.canonical_id) == ("id", "bavli-berakhot_5_2")
+    ref = catalog.parse("Berakhot 3b.4")
+    assert ref.canonical_id == "bavli-berakhot_6_4"
+
+
+def test_calendar_links_open_the_start_of_the_reading(catalog):
+    from gateway import open_tools
+    assert "/p/bereishit_44_18?" in open_tools._start_link("Genesis 44:18", catalog)
+    assert "/p/bavli-berakhot_3_1?" in open_tools._start_link("Berakhot 2a", catalog)
+    assert open_tools._start_link("No Such Book 1:1", catalog) is None

@@ -49,8 +49,9 @@ mcp = FastMCP(
         "Midrash, law codes, philosophy, Kabbalah, Hasidut and their commentaries, joined by a map of about "
         "17,600 concepts. The tools find and quote real passages, show commentaries and cross-references, map "
         "Talmud discussions, trace how ideas relate, and report the Jewish calendar. Every passage comes with "
-        "its reference, the source of its English translation and a link to read it on yochai.wiki. Yochai is "
-        "a study aid, not a rabbinic authority."
+        "its reference, the source of its English translation and a link to read it on yochai.wiki. When you "
+        "cite a passage, use the link the tool returned for it and name the translation. Do not write links "
+        "from memory. Yochai is a study aid, not a rabbinic authority."
     ),
     website_url="https://www.yochai.wiki",
     stateless_http=True,
@@ -112,7 +113,8 @@ async def search_passages(
 async def get_passage(reference: Ref) -> M.PassageResult:
     """Use this when the user names a specific verse, chapter, Mishnah or Talmud page and wants to read or check
     it. Returns the exact text in Hebrew and English with a link. Accepts a single verse, a range such as
-    'Genesis 22:1-19', a whole chapter, or a Talmud page."""
+    'Genesis 22:1-19', a whole chapter, or a Talmud page. When you cite the passage, use the link in the result
+    and name its translation. Do not write a link from memory."""
     return await T.get_passage(reference)
 
 
@@ -243,7 +245,8 @@ async def get_jewish_calendar(
                                                      "Default false (the diaspora schedule).")] = None,
 ) -> M.CalendarResult:
     """Use this when the user asks about this week's Torah portion, today's Daf Yomi page, the Hebrew date or an
-    upcoming holiday. Returns all four for the given date, with references that get_passage accepts."""
+    upcoming holiday. Returns all four for the given date, with references that get_passage accepts and a link
+    to the start of the portion and of the page."""
     return await T.get_jewish_calendar(date, israel)
 
 
@@ -443,6 +446,7 @@ class OpenGate:
         meta = rpc_meta(body)
         caller = self.usage.caller_id(_address(scope, headers))
         client = client_label(headers.get("user-agent"), meta.get("client_name"))
+        T.current_client.set(client)   # tags the links in this request's results
         allowed, wait = self.limiter.check(caller)
         if not allowed:
             self.usage.record(rpc_method=meta.get("method"), tool=meta.get("tool"), client=client, caller=caller,

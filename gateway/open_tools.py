@@ -7,6 +7,7 @@ references ("Genesis 22:2", "Berakhot 2a") are resolved by gateway.refs.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import datetime as dt
 import logging
 import re
@@ -55,14 +56,25 @@ def _limit(requested: int | None, default: int, maximum: int) -> int:
     return min(int(requested), maximum)
 
 
+# The app that made the current request (claude, chatgpt or other), set per
+# request by the server. It goes into utm_content so Yochai's analytics can
+# tell the two plugins apart: ChatGPT rewrites utm_source to chatgpt.com, and
+# a link opened from the Claude desktop app carries no referrer.
+current_client: contextvars.ContextVar[str] = contextvars.ContextVar("current_client", default="other")
+
+
+def _tags() -> str:
+    return f"utm_source=yochai-plugin&utm_medium=mcp&utm_content={current_client.get()}"
+
+
 def link_for(anchor: str | None) -> str | None:
     if not anchor:
         return None
-    return f"{config.APP_URL}/p/{anchor}?utm_source=yochai-plugin&utm_medium=mcp"
+    return f"{config.APP_URL}/p/{anchor}?{_tags()}"
 
 
 def text_link(slug: str | None) -> str | None:
-    return f"{config.APP_URL}/?utm_source=yochai-plugin&utm_medium=mcp&text={slug}" if slug else None
+    return f"{config.APP_URL}/?{_tags()}&text={slug}" if slug else None
 
 
 def credit(en_source: str | None, english: str | None) -> str | None:
@@ -123,6 +135,8 @@ async def _read(cypher: str, params: dict[str, Any] | None = None) -> list[dict[
 
 
 async def _cached(key: str, make):
+    # Results hold links tagged with the calling app, so each app has its own entry.
+    key = f"{current_client.get()}|{key}"
     hit = _cache.get(key)
     if hit is not None:
         return hit
@@ -665,7 +679,7 @@ async def get_passage(reference: str) -> M.PassageResult:
         cut = continue_from is not None or any(s.truncated for s in segments)
         link, source = segments[0].link, segments[0].translation_source
         for seg in segments:               # say the shared facts once, not on every verse
-            seg.text_title = seg.author = seg.category = seg.era = seg.link = None
+            seg.text_title = seg.author = seg.category = seg.era = None   # each line keeps its own link
             if seg.translation_source == source:
                 seg.translation_source = None
         return M.PassageResult(
@@ -1163,7 +1177,28 @@ async def get_study_path(text: str, start: int | None = None, limit: int | None 
 async def get_jewish_calendar(date: str | None = None, israel: bool | None = None) -> M.CalendarResult:
     day = jcalendar.parse_date(date)
     data = jcalendar.calendar_for(day, israel=bool(israel))
-    return M.CalendarResult.model_validate(data)
+    result = M.CalendarResult.model_validate(data)
+    try:
+        catalog = await get_catalog()
+    except Exception:  # noqa: BLE001 - the dates still answer
+        return result
+    if result.torah_portion:
+        result.torah_portion.link = _start_link(result.torah_portion.first_verse, catalog)
+    if result.daf_yomi and result.daf_yomi.reference:
+        result.daf_yomi.link = _start_link(result.daf_yomi.reference, catalog)
+    return result
+
+
+def _start_link(reference: str, catalog: Catalog) -> str | None:
+    """The reader link for a verse, or for the first line of a Talmud page."""
+    ref = catalog.parse(reference)
+    if ref.kind == "id":
+        return link_for(ref.canonical_id)
+    if ref.kind == "verse":
+        return link_for(f"{ref.slug}_{ref.chapter}_{ref.verse}")
+    if ref.kind == "daf":
+        return link_for(f"{ref.slug}_{ref.chapter}_1")
+    return None
 
 
 # --- 15 and 16. the skill shelf ---------------------------------------------------
@@ -1180,9 +1215,17 @@ def reload_shelf(sources=None) -> int:
     return len(_skills)
 
 
+def _shorten(text: str, cap: int) -> str:
+    """Cut at a word boundary and mark the cut."""
+    text = (text or "").strip()
+    if len(text) <= cap:
+        return text
+    return text[:cap].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+
+
 async def list_skills() -> M.ListSkillsResult:
     skills = _shelf()
-    entries = [M.SkillEntry(name=s.name, kind=s.kind, description=s.description[:400], author=s.author or None)
+    entries = [M.SkillEntry(name=s.name, kind=s.kind, description=_shorten(s.description, 700), author=s.author or None)
                for s in sorted(skills.values(), key=lambda s: (s.kind != "core", s.name))]
     return M.ListSkillsResult(count=len(entries), skills=entries,
                               message=None if entries else "The skill shelf is empty right now.")

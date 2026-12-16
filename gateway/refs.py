@@ -124,6 +124,7 @@ _FILLER = re.compile(
     r"\b(talmud|bavli|babylonian|tractate|masechet|masekhet|maseches|the|book\s+of|sefer|parashat|parshat)\b", re.IGNORECASE
 )
 _SLUG_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:_\d+){1,3}$")
+_DAF_LINE = re.compile(r"(?:\bdaf\s*)?(\d{1,3})\s*([ab])\s*[:.]\s*(\d{1,3})\s*$", re.IGNORECASE)
 _DAF = re.compile(r"(?:\bdaf\s*)?(\d{1,3})\s*([ab])(?:\s*-\s*(?:(\d{1,3})\s*)?([ab]))?\s*$", re.IGNORECASE)
 _CH_V = re.compile(r"(\d{1,3})\s*[:.,]\s*(\d{1,3})(?:\s*[:.]\s*(\d{1,3}))?(?:\s*-\s*(\d{1,3}))?\s*$")
 _CH = re.compile(r"(?:\b(?:chapter|ch|perek)\.?\s*)?(\d{1,3})\s*$", re.IGNORECASE)
@@ -299,6 +300,15 @@ class Catalog:
             slug = low.split("_", 1)[0]
             if slug in self.by_slug:
                 ref.kind, ref.slug, ref.canonical_id = "id", slug, low
+                return ref
+
+        m = _DAF_LINE.search(text)          # one line of a Talmud page, e.g. "Arakhin 3a:2"
+        if m and text[: m.start()].strip(" ,;:"):
+            slug, _ = self.resolve_text(text[: m.start()].strip(" ,;:"), locator="daf")
+            if slug and self.is_daf_text(slug):
+                page = 2 * int(m.group(1)) - (1 if m.group(2).lower() == "a" else 0)
+                ref.kind, ref.slug = "id", slug
+                ref.canonical_id = f"{slug}_{page}_{int(m.group(3))}"
                 return ref
 
         for kind, rx in (("daf", _DAF), ("verse", _CH_V), ("chapter", _CH)):
