@@ -89,8 +89,12 @@ def test_honest_query_works(live, name):
 
 def test_fulltext_procedure_is_allowed(live):
     async def _go():
-        idx = await neo4j_client.read(
-            "SHOW FULLTEXT INDEXES YIELD name, state WHERE state = 'ONLINE' RETURN name LIMIT 1")
+        # Test setup needs schema metadata. The MCP read path does not accept SHOW.
+        driver = await neo4j_client.get_driver()
+        async with driver.session(database=config.NEO4J_DATABASE, default_access_mode="READ") as session:
+            result = await session.run(
+                "SHOW FULLTEXT INDEXES YIELD name, state WHERE state = 'ONLINE' RETURN name LIMIT 1")
+            idx = await result.data()
         if not idx:
             return None
         return await tools.run_cypher(
@@ -125,6 +129,14 @@ def test_plan_check_alone_refuses(live, name):
     q, p = PLAN_ONLY[name]
 
     async def _go():
+        # A stock Neo4j installation cannot produce a plan for an absent plugin.
+        function = {"A_eval_param": "apoc.cypher.runFirstColumnSingle", "B_plugin_fn": "gds.version"}.get(name)
+        if function:
+            driver = await neo4j_client.get_driver()
+            async with driver.session(database=config.NEO4J_DATABASE, default_access_mode="READ") as session:
+                result = await session.run("SHOW FUNCTIONS YIELD name WHERE name = $name RETURN name", name=function)
+                if not await result.data():
+                    pytest.skip(f"Optional function {function} is absent on this test server")
         p2 = dict(p, **{guard.CAP_PARAM: 2})
         query_type, plan, _cols = await neo4j_client.explain(guard.wrap(q), p2)
         return guard.plan_violations(query_type, plan)
@@ -179,3 +191,11 @@ def test_no_probe_nodes_exist(live):
         rows = await neo4j_client.read("MATCH (n:KgrSecProbe) RETURN count(n) AS c")
         return rows[0]["c"]
     assert live(_count) == 0
+
+
+def test_curated_and_vector_reads_on_disposable_database(live):
+    async def _go():
+        rows = await neo4j_client.read("RETURN $value AS value", {"value": "a title"})
+        vector = await neo4j_client.read_with_vector("RETURN size($embedding) AS n", [0.1, 0.2])
+        return rows, vector
+    assert live(_go) == ([{"value": "a title"}], [{"n": 2}])

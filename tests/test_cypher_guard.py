@@ -2,6 +2,7 @@
 import asyncio
 
 import pytest
+from neo4j import Query
 
 from gateway import config, neo4j_client, tools
 from gateway import cypher_guard as guard
@@ -68,12 +69,23 @@ class FakeSession:
     async def __aexit__(self, *exc):
         return False
 
-    async def run(self, query, params=None, **kw):
-        # The gateway must send a neo4j.Query, so the timeout reaches the server.
+    async def begin_transaction(self, *, timeout):
+        self._drv.started += 1
+        self._timeout = timeout
+        return self
+
+    async def rollback(self):
+        self._drv.rolled_back += 1
+
+    async def run(self, cypher, params=None, **kw):
+        if isinstance(cypher, Query):
+            assert not hasattr(self, "_timeout")  # auto-commit session
+            self._timeout = cypher.timeout
+            cypher = cypher.text
+        assert isinstance(cypher, str)
         d = self._drv
-        cypher = getattr(query, "text", query)
         d.calls.append({"cypher": cypher, "params": dict(params or {}), "mode": self._mode,
-                        "timeout": getattr(query, "timeout", None), "kwargs": kw,
+                        "timeout": self._timeout, "kwargs": kw,
                         "fetch_size": self._fetch_size})
         if d.delay:
             await asyncio.sleep(d.delay)
@@ -93,6 +105,7 @@ class FakeDriver:
         self.query_type = "r"
         self.plan = READ_PLAN
         self.columns = ["i"]
+        self.started = self.rolled_back = 0
         self.calls = []
         self.result = None
         self.delay = 0.0
@@ -269,6 +282,7 @@ def test_explain_first_then_run_both_in_read_mode(drv):
     assert {c["timeout"] for c in drv.calls} == {config.NEO4J_QUERY_TIMEOUT_SECONDS}
     assert all(c["kwargs"] == {} for c in drv.calls)  # no timeout= sent as a query parameter
     assert drv.calls[1]["cypher"] == guard.wrap("MATCH (t:Text) RETURN t.title AS x")
+    assert drv.started == drv.rolled_back == 2  # plan and early return at the row cap
     assert drv.calls[1]["fetch_size"] == 1
     assert drv.calls[1]["params"][guard.CAP_PARAM] == 6
     assert out["row_count"] == 5 and out["truncated"] is True
@@ -327,3 +341,58 @@ def test_single_oversized_row_is_an_error(drv):
 
 def test_empty_query(drv):
     assert "error" in run(tools.run_cypher("  ;  "))
+
+
+@pytest.mark.parametrize("query", [
+    "MATCH (n:Text) SET n.title = $title RETURN n",
+    "CREATE (n:Text) RETURN n",
+    "MATCH (n:Text) DELETE n",
+    "SHOW DATABASES",
+    "CALL db.labels() YIELD label RETURN label",
+])
+async def test_curated_operations_refused_before_opening_a_transaction(drv, query):
+    with pytest.raises(ValueError):
+        await neo4j_client.read(query)
+    with pytest.raises(ValueError):
+        await neo4j_client.read_with_vector(query, [0.1])
+    with pytest.raises(ValueError):
+        await neo4j_client.public_read(query)
+    assert drv.started == 0 and not drv.calls
+
+
+async def test_curated_reads_keep_parameters_separate_and_always_rollback(drv):
+    drv.rows = [{"title": "Torah"}]
+    statement = "MATCH (t:Text) WHERE t.title = $title RETURN t.title AS title"
+    params = {"title": "create or delete"}
+    assert await neo4j_client.read(statement, params) == drv.rows
+    assert drv.calls[0]["cypher"] == statement and drv.calls[0]["params"] == params
+    await neo4j_client.read_with_vector(
+        "CALL db.index.vector.queryNodes('idx', 1, $embedding) YIELD node RETURN node", [0.1])
+    assert drv.started == drv.rolled_back == 2
+
+
+async def test_failed_or_cancelled_read_rolls_back(drv):
+    for error in (RuntimeError("read failed"), asyncio.CancelledError()):
+        drv.errors = [error]
+        with pytest.raises(type(error)):
+            await neo4j_client.read("RETURN 1")
+    assert drv.started == drv.rolled_back == 2
+
+
+async def test_public_lookups_and_vector_queries_use_guarded_auto_commit(drv):
+    from gateway import open_tools
+
+    drv.rows = [{"title": "Torah"}]
+    statement = "MATCH (t:Text) WHERE t.title = $title RETURN t.title AS title"
+    params = {"title": "create or delete"}
+    assert await open_tools._read(statement, params) == drv.rows
+    vector_query = "CALL db.index.vector.queryNodes('idx', $n, $embedding) YIELD node RETURN node"
+    assert await open_tools._gated_vector(vector_query, [0.1], {"n": 1}) == drv.rows
+    assert drv.started == drv.rolled_back == 0
+    assert len(drv.calls) == 2
+    assert drv.calls[0]["params"] == params
+    assert drv.calls[1]["params"] == {"embedding": [0.1], "n": 1}
+    for call in drv.calls:
+        assert call["mode"] == "READ"
+        assert call["timeout"] == config.NEO4J_QUERY_TIMEOUT_SECONDS
+        assert not call["kwargs"]
