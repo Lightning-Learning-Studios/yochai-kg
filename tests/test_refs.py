@@ -127,9 +127,9 @@ def test_bare_tractate_defaults_to_talmud(catalog):
 def test_labels(catalog):
     assert daf_label(3) == "2a" and daf_label(4) == "2b" and daf_label(127) == "64a"
     assert label_for_id("bereishit_22_2", catalog) == "Genesis 22:2"
-    assert label_for_id("bavli-berakhot_3_1", catalog) == "Berakhot 2a"
+    assert label_for_id("bavli-berakhot_3_1", catalog) == "Berakhot 2a:1"
     assert label_for_id("rashi-on-genesis_22_2_1", catalog) == "Rashi on Genesis 22:2:1"
-    assert label_for_id("rashi-on-berakhot_3_1_1", catalog) == "Rashi on Berakhot 2a"
+    assert label_for_id("rashi-on-berakhot_3_1_1", catalog) == "Rashi on Berakhot 2a:1:1"
 
 
 def test_key_helpers():
@@ -150,3 +150,10 @@ def test_calendar_links_open_the_start_of_the_reading(catalog):
     assert "/p/bereishit_44_18?" in open_tools._start_link("Genesis 44:18", catalog)
     assert "/p/bavli-berakhot_3_1?" in open_tools._start_link("Berakhot 2a", catalog)
     assert open_tools._start_link("No Such Book 1:1", catalog) is None
+
+
+def test_named_sections_from_course_citations():
+    catalog = Catalog([TextInfo("tanya", "Tanya", "hasidut"),
+                       TextInfo("chovot-halevavot", "Duties of the Heart", "mussar")])
+    for cid in ("tanya_part-iii-iggeret-hateshuvah_1_7", "chovot-halevavot_seventh-treatise-on-repentance_x_4_3"):
+        assert catalog.parse(cid).canonical_id == cid

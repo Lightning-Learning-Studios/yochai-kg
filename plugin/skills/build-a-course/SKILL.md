@@ -17,9 +17,9 @@ A request can be a topic ("Jewish views of justice"), a question ("why do we pra
 
 1. **A course on one book**: call `get_study_path` with the title. It returns the book's ordered steps, each with its idea, a summary and an anchor quote, and one `link` for the whole book. Read every page of steps (pass `start` for the next page). Build the sessions on those steps, in order.
    - For each session, choose 1 or 2 steps that have a `quote`. A step with an empty quote has nothing to quote; say which steps the library gives no quote for.
-   - The study path gives no chapter, credit or passage link. To get them, call `search_passages` with a few distinctive words of the anchor quote and the book's title in `text`. Its result gives the chapter, the translation credit and the passage's own `link`. When that finds nothing, use the book's `link` and write "English: as given in the Yochai study path". Do not add chapter numbers from memory.
-2. **A course on a topic**: call `search_concepts` with the request in the person's words and choose the 2 or 3 ideas that fit best. For each, call `get_concept` and `get_learning_path` (what to learn first).
-3. Call `get_related_concepts` with `relation` CONTRADICTS (then DEVELOPS) to find real opposing views. When the map has none, look for a source that disagrees with `search_passages`; when you find none, give the strongest complicating source you did find. When the library has no opposing view for several sessions, say so once for the course, not in every session.
+   - The study path gives no chapter, credit or passage link. To get them, call `search_passages` with a few distinctive words of the anchor quote and the book's title in `text`. Its result gives the chapter, the translation credit and the passage's own `link`. When that finds nothing, summarize the step without quotation marks and link to the book. Do not add chapter numbers from memory.
+2. **A course on a topic**: call `search_concepts` with the request in the person's words and choose the 2 or 3 ideas that fit best. For each, call `get_concept_sources` with `include_context` set to true. Reuse its readings, concept, learning order and contrasts.
+3. Check the returned contrasts for opposing views. Use `get_related_concepts` with DEVELOPS if needed. When the map has none, look for a source that disagrees with `search_passages`; when you find none, give the strongest complicating source you did find. When the library has no opposing view for several sessions, say so once for the course, not in every session.
 4. `browse_themes` shows the wider area when the request is very broad.
 
 ## Step 3: plan the arc
@@ -30,7 +30,7 @@ A request can be a topic ("Jewish views of justice"), a question ("why do we pra
 
 ## Step 4: fill each session with real passages
 
-1. Call `get_concept_sources` for the session's idea, and `search_passages` for a second voice.
+1. Use the readings already collected. Call `search_passages` for a missing voice.
 2. Open each chosen passage with `get_passage` and quote it as returned.
 3. Keep only passages that meet the session's question.
 
@@ -66,7 +66,7 @@ Close with one next step: start session 1 together now, or change the level or t
 
 - **Look it up first.** Call a Yochai tool before you write the answer, even when you know the text well. Quote, cite or name a verse, page or commentator only when a tool returned it in this conversation.
 - **Quote only what you can see.** A search result shows a short excerpt. A long text can be cut: it ends in "[…]" and has `truncated: true`. Before you quote words you cannot see, call `get_passage` with the passage's `id` or reference, and quote from that result.
-- **One link and one credit for each source.** Use the `link` of the passage you quote. A passage of several lines has one `link`, and it opens the first line. When the line you quote is not the first line, call `get_passage` with that line's `id` before you write, and use the `link` it returns. Give the translation credit once for each source, not once for each line. Do not talk about links, ids or segments in the answer.
+- **Link each quote.** Use the quoted segment's `citation` or its own `link`. The top-level link opens the first line. For a combined excerpt, use the matching entry in `lines`. If the link is missing or uncertain, verify the exact passage with `get_passage`. Give the translation credit once for each source, not once for each line. Do not talk about links, ids or segments in the answer.
 - **Quote exactly.** Words in quotation marks are copied from a tool result in this conversation; a step's summary is not a quote. Mark a cut with "…". A paraphrase has no quotation marks.
 - **Every quoted source has its citation line:** reference, a short credit from `translation_source`, and the `link` the tool returned. Never link to the bare yochai.wiki home page as a source. When `translation_source` says the English is a machine or AI-assisted translation, write "English: machine translation, check the Hebrew" or "English: AI-assisted, check the Hebrew".
 - **Explain each Hebrew term and name once**, in a few words: "Ramchal (Rabbi Moshe Chaim Luzzatto, 18th-century Italy)", "Mussar (the Jewish practice of ethical self-work)".

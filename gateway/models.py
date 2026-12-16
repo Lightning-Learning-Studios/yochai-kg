@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel as _PydanticModel
-from pydantic import Field
+from pydantic import ConfigDict, Field, computed_field
 
 
 class BaseModel(_PydanticModel):
@@ -24,7 +24,18 @@ class BaseModel(_PydanticModel):
         return super().model_dump_json(**kwargs)
 
 
+class LineCitation(BaseModel):
+    reference: str
+    link: str
+    english_start: int | None = None
+    hebrew_start: int | None = None
+    translation_source: str | None = None
+
+
 class Passage(BaseModel):
+    # FastMCP builds the tool schema in validation mode. Include the computed citation.
+    model_config = ConfigDict(json_schema_mode_override="serialization")
+
     reference: str = Field(description="Citation a person can read, for example 'Genesis 22:2' or 'Berakhot 2a'.")
     id: str | None = Field(None, description="Graph id of the passage. Pass it to other tools as a reference.")
     text_title: str | None = None
@@ -37,6 +48,13 @@ class Passage(BaseModel):
     link: str | None = Field(None, description="Opens this passage in the Yochai reader. Cite the passage with this link.")
     relevance: float | None = Field(None, description="Search similarity from 0 to 1. Absent for exact lookups.")
     truncated: bool = Field(False, description="True when the text was cut to fit the length cap.")
+    lines: list[LineCitation] | None = Field(None, description="For a combined excerpt, each line's link and zero-based character offsets in the returned text.")
+
+    @computed_field
+    @property
+    def citation(self) -> str | None:
+        """Markdown link to the start of this excerpt. Use the matching line for later text."""
+        return f"[{self.reference}]({self.link})" if self.link else None
 
 
 class SearchPassagesResult(BaseModel):
@@ -56,7 +74,7 @@ class PassageResult(BaseModel):
     category: str | None = None
     translation_source: str | None = Field(None, description="Where the English came from. Show it with the quote.")
     segments: list[Passage] = Field(default_factory=list, description="The verses or lines, in order.")
-    link: str | None = None
+    link: str | None = Field(None, description="Opens the first line. Cite each quoted segment with its own link.")
     truncated: bool = False
     continue_from: str | None = Field(None, description="Reference to request next when the passage was cut.")
     message: str | None = None
@@ -181,6 +199,17 @@ class ConceptSourcesResult(BaseModel):
     count: int = 0
     passages: list[Passage] = []
     message: str | None = None
+
+
+class StudyPassageResult(PassageResult):
+    commentary: CommentariesResult | None = None
+    discussion: TalmudDiscussionResult | None = None
+
+
+class CourseSourcesResult(ConceptSourcesResult):
+    concept: ConceptResult | None = None
+    learning_path: LearningPathResult | None = None
+    contrasts: RelatedConceptsResult | None = None
 
 
 class Theme(BaseModel):
