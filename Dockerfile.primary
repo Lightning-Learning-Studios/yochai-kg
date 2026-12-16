@@ -1,0 +1,11 @@
+FROM python:3.12-slim
+ENV OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
+COPY requirements.txt requirements-primary.txt ./
+RUN pip install --no-cache-dir --only-binary=:all: -r requirements-primary.txt
+COPY gateway gateway
+COPY scripts/build_primary.py scripts/primary_assets.py scripts/primary_catalog.json scripts/primary_index.py scripts/
+COPY shelf shelf
+COPY plugin plugin
+USER 10001
+CMD ["sh", "-c", "exec python -m uvicorn gateway.open_server:get_app --factory --host 0.0.0.0 --port ${PORT:-8080}"]

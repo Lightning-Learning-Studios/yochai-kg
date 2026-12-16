@@ -1,5 +1,7 @@
 # Primary search experiment
 
+See [HTTP serving and concurrent load tests](primary-production.md) for the CPU implementation.
+
 The local prototype found **91 of 100** expected primary references in its first six results. The target was 80. The public plugin found 33 and PR 17 found 49 on the same questions. The prototype kept all 49 PR hits. One PR recovery timed out and used its initial results.
 
 The search code and scoring rules were frozen in `ad63052`. The 100 new questions and references were then frozen in `b8de1d0`. None of the prompts or targets occur in the earlier benchmarks. The chosen method was the reranker without query expansion.

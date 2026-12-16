@@ -1,0 +1,142 @@
+{
+  "primary-1": {
+    "concurrency": 1,
+    "errors": 0,
+    "modes": {
+      "reranked": 80,
+      "lexical": 20
+    },
+    "hits": [
+      71,
+      86,
+      91
+    ],
+    "p50": 269.3,
+    "p95": 386.87,
+    "p99": 461.63,
+    "qps": 4.2
+  },
+  "primary-4": {
+    "concurrency": 4,
+    "errors": 0,
+    "modes": {
+      "reranked": 12,
+      "lexical": 20,
+      "vector_busy": 68
+    },
+    "hits": [
+      61,
+      79,
+      86
+    ],
+    "p50": 36.5,
+    "p95": 371.76,
+    "p99": 517.39,
+    "qps": 45.86
+  },
+  "primary-8": {
+    "concurrency": 8,
+    "errors": 0,
+    "modes": {
+      "reranked": 12,
+      "lexical": 20,
+      "vector_busy": 68
+    },
+    "hits": [
+      60,
+      80,
+      85
+    ],
+    "p50": 112.5,
+    "p95": 442.93,
+    "p99": 602.67,
+    "qps": 43.07
+  },
+  "mixed-4": {
+    "concurrency": 4,
+    "errors": 0,
+    "modes": {
+      "reranked": 10,
+      "lexical": 20,
+      "vector_busy": 70
+    },
+    "hits": [
+      45,
+      76,
+      82
+    ],
+    "p50": 31.5,
+    "p95": 349.92,
+    "p99": 407.57,
+    "qps": 59.77
+  },
+  "mixed-8": {
+    "concurrency": 8,
+    "errors": 0,
+    "modes": {
+      "reranked": 9,
+      "lexical": 20,
+      "vector_busy": 71
+    },
+    "hits": [
+      45,
+      76,
+      82
+    ],
+    "p50": 85.5,
+    "p95": 357.0,
+    "p99": 517.49,
+    "qps": 68.12
+  },
+  "vector-1": {
+    "concurrency": 1,
+    "errors": 0,
+    "modes": {
+      "vector": 80,
+      "lexical": 20
+    },
+    "hits": [
+      57,
+      78,
+      84
+    ],
+    "p50": 19.9,
+    "p95": 33.96,
+    "p99": 43.89,
+    "qps": 47.68
+  },
+  "vector-4": {
+    "concurrency": 4,
+    "errors": 0,
+    "modes": {
+      "vector": 80,
+      "lexical": 20
+    },
+    "hits": [
+      57,
+      78,
+      84
+    ],
+    "p50": 46.2,
+    "p95": 79.52,
+    "p99": 99.25,
+    "qps": 79.9
+  },
+  "vector-8": {
+    "concurrency": 8,
+    "errors": 0,
+    "modes": {
+      "vector": 80,
+      "lexical": 20
+    },
+    "hits": [
+      57,
+      78,
+      84
+    ],
+    "p50": 87.3,
+    "p95": 108.93,
+    "p99": 113.16,
+    "qps": 89.36
+  }
+}

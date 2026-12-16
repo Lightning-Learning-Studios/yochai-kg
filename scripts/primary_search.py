@@ -1,118 +1,19 @@
-"""Experimental in-memory search for the bilingual primary corpus."""
-
-import functools
-import json
-import re
-import unicodedata
+"""Experimental MLX comparison with optional aligned query expansion."""
 from pathlib import Path
 from time import perf_counter
 
 import mlx.core as mx
 import numpy as np
-import snowballstemmer
-from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, CountVectorizer
 
+from gateway.primary_core import Corpus, english, hebrew, top
 from scripts.primary_encoder import Encoder
 
-_stemmer = snowballstemmer.stemmer("english")
-_STOP = (
-    ENGLISH_STOP_WORDS
-    - {"fire", "name", "alone", "cry", "forty", "hundred", "first", "last", "one", "two", "three", "give", "find"}
-) | {
-    "rabbi",
-    "said",
-    "say",
-    "says",
-    "according",
-    "passage",
-    "teach",
-    "source",
-    "verse",
-    "written",
-    "does",
-    "did",
-    "shall",
-    "like",
-    "would",
-    "sages",
-    "taught",
-    "talmud",
-    "mishnah",
-    "mishna",
-}
-_MARKS = re.compile("[\u0591-\u05bd\u05bf\u05c1-\u05c2\u05c4-\u05c5\u05c7]")
-_HE = re.compile("[א-ת]+")
-_EN = re.compile("[a-z]+")
 
-
-@functools.lru_cache(maxsize=100000)
-def stem(word):
-    return _stemmer.stemWord(word)
-
-
-def english(text):
-    plain = unicodedata.normalize("NFKD", text.lower()).encode("ascii", "ignore").decode()
-    return [stem(w) for w in _EN.findall(plain) if len(w) > 1 and w not in _STOP]
-
-
-def hebrew(text):
-    return [w for w in _HE.findall(_MARKS.sub("", text)) if len(w) > 1]
-
-
-class Postings:
-    def __init__(self, texts, analyze):
-        vectorizer = CountVectorizer(analyzer=analyze, dtype=np.float32)
-        matrix = vectorizer.fit_transform(texts)
-        self.vocab = vectorizer.vocabulary_
-        self.tokens = vectorizer.get_feature_names_out()
-        length = np.asarray(matrix.sum(axis=1)).ravel()
-        mat = matrix.tocsc()
-        self.df = np.diff(mat.indptr)
-        self.idf = np.log((mat.shape[0] + 1) / (self.df + 0.5))
-        self.presence = mat.copy()
-        self.presence.data.fill(1)
-        norm = 0.45 + 0.55 * length / max(1, length.mean())
-        mat.data *= 2.2 / (mat.data + 1.2 * norm[mat.indices])
-        self.bm25 = mat
-
-    def scores(self, weighted):
-        score = np.zeros(self.bm25.shape[0], dtype=np.float32)
-        for word, weight in weighted.items():
-            idx = self.vocab.get(word)
-            if idx is not None:
-                start, end = self.bm25.indptr[idx : idx + 2]
-                score[self.bm25.indices[start:end]] += self.bm25.data[start:end] * self.idf[idx] * weight
-        return score
-
-
-def top(scores, n):
-    n = min(len(scores), n)
-    if n == 0:
-        return []
-    ids = np.argpartition(-scores, n - 1)[:n]
-    return sorted((int(i) for i in ids if scores[i] > 0), key=lambda i: (-scores[i], i))
-
-
-class Primary:
+class Primary(Corpus):
     def __init__(self, directory: Path):
-        with (directory / "passages.jsonl").open() as f:
-            self.rows = [json.loads(line) for line in f]
-        self.en = Postings((r[3] for r in self.rows), english)
-        self.he = Postings((r[4] for r in self.rows), hebrew)
-        self.parts = {}
-        for group in ("Tanakh", "Bavli", "Mishnah"):
-            ids = np.array([i for i, row in enumerate(self.rows) if row[0] == group])
-            self.parts[group] = ids
+        super().__init__(directory, alignment=True)
         self.collection = np.array([r[0] for r in self.rows])
         self.aligned = self.he.presence.tocsr()
-        # The Bavli often preserves a second English rendering of a biblical
-        # verse. Use only explicit quoted text and a resolved verse number.
-        by_ref = {r[1]: i for i, r in enumerate(self.rows) if r[0] == "Tanakh"}
-        quote = re.compile(r"“([^”]{12,350})”\s*\(([^()]+? [0-9]+:[0-9]+)\)")
-        self.quotes = list(
-            dict.fromkeys((by_ref[ref], text) for r in self.rows for text, ref in quote.findall(r[3]) if ref in by_ref)
-        )
-        self.aliases = Postings((text for _, text in self.quotes), english)
         self.model = Encoder(directory / "model", 144)
         self.embed = Encoder(directory / "dense", 96)
         self.vectors = mx.array(np.load(directory / "vectors.npy"))
@@ -151,16 +52,6 @@ class Primary:
             if len(refs) == limit:
                 break
         return refs
-
-    def rerank(self, query, ids, words, quotes):
-        def window(i):
-            text = quotes.get(i, "") + " " + self.rows[i][3]
-            if len(text) <= 460:
-                return text
-            chunks = [text[j : j + 460] for j in range(0, len(text), 300)]
-            return max(chunks, key=lambda s: len(words.intersection(english(s))))
-
-        return self.model([(query, window(i)) for i in ids])
 
     def search(self, query, *, expand=False):
         start = perf_counter()

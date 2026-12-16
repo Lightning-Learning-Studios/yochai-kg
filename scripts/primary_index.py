@@ -11,7 +11,7 @@ from lxml import etree
 GENRES = {"tanakh": "Tanakh", "mishnah": "Mishnah", "talmud_bavli": "Bavli"}
 
 
-def segments(book, path):
+def segments(book, path, *, credits=False):
     with zipfile.ZipFile(path) as epub:
         for name in sorted(epub.namelist()):
             if not name.endswith(".xhtml") or "chapter_" not in name:
@@ -36,7 +36,11 @@ def segments(book, path):
 
                 en, he = text("en"), text("he")
                 if en or he:
-                    yield [GENRES[book["genre"]], f"{title} {loc}", ident, en, he]
+                    row = [GENRES[book["genre"]], f"{title} {loc}", ident, en, he]
+                    if credits:
+                        english = verse.find(".//*[@data-lang='en']")
+                        row.append(english.get("data-en-source") if english is not None else None)
+                    yield row
 
 
 def build(directory):

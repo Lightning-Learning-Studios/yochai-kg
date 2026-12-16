@@ -14,7 +14,7 @@ import re
 import time
 from typing import Any
 
-from . import config, jcalendar, shelf
+from . import config, jcalendar, primary_runtime, shelf
 from . import models as M
 from .embeddings import embed_query
 from .limits import TTLCache
@@ -738,9 +738,93 @@ def _promote(first: M.SearchPassagesResult, candidates: list[M.Passage], terms: 
     return first.model_copy(update={"passages": merged, "count": len(merged), "message": None})
 
 
-async def search_passages(query: str, text: str | None = None, limit: int | None = None) -> M.SearchPassagesResult:
+def _primary_results(query, rows, limit):
+    passages = []
+    # Reserve room for each result, even if the first few passages are long.
+    allowance = RESPONSE_CHARS // max(1, len(rows))
+    for group, ref, ident, en, he, source in rows[:limit]:
+        english = clean_english(en)
+        per_language = min(SEGMENT_CHARS, allowance // (2 if english and he else 1))
+        hebrew, cut_h = _clip(he, [per_language - 4])
+        english, cut_e = _clip(english, [per_language - 4])
+        if not english and not hebrew:
+            continue
+        passages.append(M.Passage(
+            reference=ref, id=ident, text_title=ref.rsplit(" ", 1)[0],
+            category={"Bavli": "talmud_bavli", "Mishnah": "mishnah", "Tanakh": "tanakh"}[group],
+            hebrew=hebrew, english=english, translation_source=credit(source, english),
+            link=link_for(ident), truncated=cut_e or cut_h,
+        ))
+    return M.SearchPassagesResult(query=query, count=len(passages), passages=passages,
+                                  message=None if passages else "No matching primary passage.")
+
+
+def _blend(first, primary, limit):
+    if not first.passages or not primary.passages:
+        return first
+    # Keep both leaders. Only put a primary passage ahead of a commentary
+    # when its own wording supports the query, even under vector fallback.
+    terms = _recovery_terms(_translation_query(first.query))
+    leader = primary.passages[0]
+    anchors = [first.passages[0], leader]
+    if not _primary(anchors[0]) and _coverage(leader, terms) >= max(2, (len(terms) + 1) // 2):
+        anchors.reverse()
+    ordered = [*anchors, *primary.passages[1:max(1, limit - 2)], *first.passages[1:], *primary.passages]
+    seen, passages, remaining = set(), [], RESPONSE_CHARS
+    for p in ordered:
+        if len(passages) >= limit:
+            break
+        size = len(p.english or "") + len(p.hebrew or "")
+        if p.reference in seen or size > remaining:
+            continue
+        passages.append(p)
+        seen.add(p.reference)
+        remaining -= size
+    return first.model_copy(update={"passages": passages, "count": len(passages)})
+
+
+async def search_passages(query: str, text: str | None = None, limit: int | None = None,
+                          primary_only: bool = False) -> M.SearchPassagesResult:
     n = _limit(limit, SEARCH_DEFAULT, SEARCH_MAX)
-    first = await _search_once(query, text, n)
+    q = (query or "").strip()[:QUERY_CHARS]
+    if len(q) < 2:
+        raise ValueError("Give a question or topic to search for, for example 'welcoming guests'.")
+    engine = primary_runtime.runtime
+    if primary_only:
+        if text and text.strip():
+            raise ValueError("Use either primary_only or a named text.")
+        if engine is None:
+            raise Busy("Primary search is offline.")
+        rows = await engine.search(q, n)
+        if rows is None:
+            raise Busy("Primary search is busy.")
+        return _primary_results(q, rows, n)
+    if engine is None or (text and text.strip()) or n == 1:
+        return await _recover(await _search_once(q, text, n), text, n)
+    # Both jobs have their own bounded resources. Keep scoped requests out
+    # of the unscoped index, and preserve the library's empty-result guard.
+    local = asyncio.create_task(engine.search(q, n))
+    try:
+        try:
+            first = await _search_once(q, text, n)
+        except Busy:
+            rows = await local
+            if not rows:
+                raise
+            result = _primary_results(q, rows, n)
+            result.message = "Only primary texts are available at the moment."
+            return result
+        rows = await local
+        # No additional graph round trips when local retrieval succeeded.
+        if rows:
+            return _blend(first, _primary_results(q, rows, n), n)
+        return await _recover(first, text, n)
+    finally:
+        if not local.done():
+            local.cancel()
+
+
+async def _recover(first: M.SearchPassagesResult, text: str | None, n: int) -> M.SearchPassagesResult:
     try:
         return await asyncio.wait_for(recover_primary(first, text, n, _search_once, get_passage), timeout=5)
     except TimeoutError:

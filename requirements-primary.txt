@@ -1,0 +1,8 @@
+-r requirements.txt
+numpy==2.2.6
+scipy==1.15.3
+scikit-learn==1.7.2
+snowballstemmer==3.0.1
+tokenizers==0.22.2
+onnxruntime==1.23.2
+lxml==6.0.2
