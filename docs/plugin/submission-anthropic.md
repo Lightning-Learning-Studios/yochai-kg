@@ -79,7 +79,7 @@ Every tool only reads. Every tool carries a title, `readOnlyHint: true` and `des
 | Tool | Title | What it does | Reads only |
 | --- | --- | --- | --- |
 | `search_passages` | Search Jewish texts | Searches by meaning across more than 1,000 texts and returns real passages in Hebrew and English with their reference, translation source and a link. | Yes |
-| `get_passage` | Read a passage | Returns the exact text in Hebrew and English with a link. Accepts a single verse, a range such as 'Genesis 22:1-19', a whole chapter, or a Talmud page. When you cite the passage, use the link in the result and name its translation. Do not write a link from memory. | Yes |
+| `get_passage` | Read a passage | Get the text and selected commentaries or a Talmud argument map in one call. Each segment has its own citation. The map can omit arguments, so check the page text too. | Yes |
 | `get_commentaries` | Read commentaries on a passage | Returns the commentators' own words and the list of every commentator available on that passage. | Yes |
 | `get_cross_references` | Find linked passages | Returns the linked passages with a short excerpt and a count of links by kind. | Yes |
 | `get_talmud_discussion` | Map a Talmud discussion | Covers the Babylonian Talmud. | Yes |
