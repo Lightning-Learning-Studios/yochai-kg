@@ -1,0 +1,8 @@
+# Optional benchmark environment, Apple silicon with Python 3.13
+lxml==6.2.1
+mlx==0.32.5
+numpy==2.5.5
+scikit-learn==1.10.0
+scipy==1.18.1
+snowballstemmer==3.2.1
+tokenizers==0.22.2
