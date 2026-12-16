@@ -31,7 +31,7 @@ The feed is two web addresses on the plugin server. Both need no sign-in.
 
 | Address | What it returns |
 | --- | --- |
-| `/skills.json` | Every skill on the shelf: name, kind, description, author, licence, and links to the text and to the file in this repository |
+| `/skills.json` | Each skill has a name, kind, description, author, licence and links. Community skills from Create also include the original UUID in `source_method_id`. Use it to match a published Create record. Other skills omit this field. |
 | `/skills/<name>.md` | The text of one skill |
 
 A skill in a direct pull request needs this header at the top of its `SKILL.md`:
