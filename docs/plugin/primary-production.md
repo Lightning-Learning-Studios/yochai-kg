@@ -2,7 +2,25 @@
 
 The optional CPU index covers 109,041 passages in 138 books from Tanakh, Mishnah and the Babylonian Talmud. The [earlier experiment](primary-evaluation.md) used MLX. The HTTP service uses ONNX Runtime. It needs no model API or downloads at startup.
 
-## Load test
+## Live graph test on December 17, 2026
+
+If the library returns no results, search now keeps primary excerpts with at least two distinct matching terms. Named searches keep their scope. With a limit of one, the gateway tries primary search only if library recovery returns nothing.
+
+The Railway test service used the same Neo4j database as the public gateway. Each run used the same 100 questions in the same order. We disabled the result cache, restarted the service before each run to clear query embeddings and excluded one warm-up query. Each cell compares commit `29c81c0` with the fix. Client latency includes the network, graph and response parsing.
+
+| Concurrent requests | First hit (%) | First 3 (%) | First 6 (%) | Median ms | P95 ms | Vector fallbacks |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 49 → 51 | 84 → 86 | 87 → 89 | 536 → 468 | 918 → 777 | 0 → 0 |
+| 4 | 48 → 48 | 82 → 83 | 86 → 87 | 500 → 487 | 697 → 619 | 24 → 32 |
+| 8 | 49 → 49 | 80 → 81 | 84 → 86 | 539 → 491 | 759 → 665 | 37 → 46 |
+
+All 300 requests passed after the fix. Yoma 35b and Kiddushin 31a moved from absent to first at all three loads. Both also ranked first in separate single-result checks. The third empty query now returns passages but still misses Bava Metzia 62a. Three unrelated controls returned no passages.
+
+At four concurrent requests the top six gained three targets and lost two. At eight they gained three and lost one. Worker availability changes which queries get reranking. These short runs reuse the benchmark that exposed the issue. They do not establish a speed improvement or predict performance on new questions.
+
+[Paired ranks and elapsed milliseconds](primary-staging.tsv) use one-based question IDs. Rank zero means absent from the first six.
+
+## Earlier loopback load test
 
 Each row used the same [100 questions](../../scripts/primary_holdout.tsv) once. A hit means that the target reference appeared within the stated number of results. This set was independent of the original experiment design. The service work reused it. It cannot measure quality on commentary questions or general user traffic.
 
@@ -21,7 +39,7 @@ All 800 requests passed the HTTP, MCP and result checks. Each run used a warm pr
 
 At both 4 and 8 concurrent primary requests, 12 English questions got semantic reranking. The other 68 used the combined word and vector scores because both ranking workers were busy. All 20 Hebrew questions used word search. This explains the lower median under load. With one request at a time all 80 English questions got reranking. The original example “lying for the sake of peace” returned Yevamot 65b first with reranking and second with fallback in a separate check.
 
-The combined test replayed saved first responses from the public gateway. It excluded network and graph execution time. Local graph authentication failed. Measure the live graph in staging before rollout. Check commentary queries separately because primary passages can displace other sources.
+The combined test replayed saved first responses from the public gateway. It excluded network and graph execution time. Local graph authentication failed. Check commentary queries separately because primary passages can displace other sources.
 
 [Mode counts and timings](primary-load.json) · [Paired ranks and milliseconds](primary-load.tsv). IDs start at 1 in prompt order. Rank 0 means a miss. P95 and P99 use nearest rank.
 
@@ -46,7 +64,7 @@ Set GATEWAY_ENV to the normal open gateway environment file. The builder reads t
 ## Operation
 
 - Set `YOCHAI_PRIMARY_DIR` before startup to enable the index and expose `primary_only` on search_passages. Invalid core assets fail startup. Unset the variable and restart to restore the previous search path.
-- With `primary_only=true`, the gateway skips the graph. A named text cannot use this flag. Named searches and ordinary single-result requests keep the library path. Other searches run both paths concurrently. An empty library result stays empty. If the library reports busy, the response identifies partial coverage.
+- With `primary_only=true`, the gateway skips the graph. A named text cannot use this flag. Named searches stay within the requested book. A single-result request tries the library first. Other unscoped searches run both paths concurrently. If the library finds nothing, the gateway keeps only primary excerpts that match at least two distinct query terms after normalization. If the library reports busy, the response identifies partial coverage.
 - Two retrieval workers accept up to 14 waiting jobs. Retrieval has a 1 s deadline. When retrieval is unavailable the combined search uses library recovery. Primary-only requests report busy.
 - `YOCHAI_RERANK_WORKERS` defaults to 2 with no queue. `YOCHAI_RERANK_MS` defaults to 600 per ranking attempt. A busy worker pool, timeout or model failure leaves the vector and word order intact. Cancellation holds capacity until native work ends. Set `YOCHAI_RERANK=0` and restart to force fallback.
 - Check `/healthz` for model availability and per-process counts. Track vector_busy, vector_timeout, vector_error, retrieval_busy and retrieval_error alongside latency and accuracy. A faster median can indicate less reranking.

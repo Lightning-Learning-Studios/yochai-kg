@@ -760,8 +760,16 @@ def _primary_results(query, rows, limit):
 
 
 def _blend(first, primary, limit):
-    if not first.passages or not primary.passages:
+    if not primary.passages:
         return first
+    if not first.passages:
+        # Without a library match, require independent wording support for
+        # each excerpt. A lone overlapping word can be incidental.
+        terms = _recovery_terms(first.query)
+        supported = [p for p in primary.passages if _coverage(p, terms) >= 2][:limit]
+        if not supported:
+            return first
+        return primary.model_copy(update={"passages": supported, "count": len(supported)})
     # Keep both leaders. Only put a primary passage ahead of a commentary
     # when its own wording supports the query, even under vector fallback.
     terms = _recovery_terms(_translation_query(first.query))
@@ -799,10 +807,16 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
         if rows is None:
             raise Busy("Primary search is busy.")
         return _primary_results(q, rows, n)
-    if engine is None or (text and text.strip()) or n == 1:
+    if engine is None or (text and text.strip()):
         return await _recover(await _search_once(q, text, n), text, n)
-    # Both jobs have their own bounded resources. Keep scoped requests out
-    # of the unscoped index, and preserve the library's empty-result guard.
+    if n == 1:
+        # Preserve the library's single best answer when it has one.
+        first = await _recover(await _search_once(q, text, n), text, n)
+        if first.passages:
+            return first
+        rows = await engine.search(q, n)
+        return _blend(first, _primary_results(q, rows, n), n) if rows else first
+    # Both jobs have their own bounded resources.
     local = asyncio.create_task(engine.search(q, n))
     try:
         try:

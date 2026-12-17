@@ -135,3 +135,34 @@ async def test_blend_preserves_library_leader_and_deduplicates(monkeypatch):
     library.side_effect = tools.Busy()
     partial = await tools.search_passages("light")
     assert partial.count == 1 and partial.message and partial.passages[0].reference == ROW[1]
+
+
+@pytest.mark.parametrize("limit", [1, 6])
+async def test_empty_library_keeps_supported_primary_matches(monkeypatch, limit):
+    query = "Where is the light called day?"
+    first = M.SearchPassagesResult(query=query, count=0, message="No matches")
+    hit = ("Tanakh", "Genesis 1:5", "bereishit_1_5", "God called the light day", "", "sefaria")
+    engine = SimpleNamespace(search=AsyncMock(return_value=[hit, ROW][:limit]))
+    monkeypatch.setattr(tools, "_search_once", AsyncMock(return_value=first))
+    monkeypatch.setattr(runtime, "runtime", engine)
+    result = await tools.search_passages(query, limit=limit)
+    assert result.query == query and result.count == 1 and not result.message
+    assert [p.reference for p in result.passages] == [hit[1]]
+    assert result.passages[0].translation_source and result.passages[0].link
+    engine.search.return_value = [ROW]
+    assert await tools.search_passages(query, limit=limit) is first
+    engine.search.return_value = []
+    assert await tools.search_passages(query, limit=limit) is first
+
+
+async def test_empty_library_matches_unpointed_hebrew(monkeypatch):
+    query = "ויאמר אלהים"
+    first = M.SearchPassagesResult(query=query, count=0)
+    hit = ("Tanakh", "Genesis 1:3", "bereishit_1_3", "", "וַיֹּאמֶר אֱלֹהִים", None)
+    engine = SimpleNamespace(search=AsyncMock(return_value=[hit]))
+    monkeypatch.setattr(tools, "_search_once", AsyncMock(return_value=first))
+    monkeypatch.setattr(runtime, "runtime", engine)
+    assert await tools.search_passages(query, "Rashi") is first
+    engine.search.assert_not_awaited()
+    result = await tools.search_passages(query)
+    assert result.count == 1 and result.passages[0].hebrew == hit[4]
