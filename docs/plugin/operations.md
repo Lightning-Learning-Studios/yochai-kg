@@ -28,7 +28,7 @@ These controls apply inside the MCP processes. They do not change database permi
 ```
 pip install -e ".[dev]"
 export NEO4J_YOCHAI_URI=... NEO4J_YOCHAI_USERNAME=... NEO4J_YOCHAI_PASSWORD=... DEEPINFRA_API_KEY=...
-python -m uvicorn gateway.open_server:get_app --factory --port 8000
+python -m uvicorn --no-proxy-headers gateway.open_server:get_app --factory --port 8000
 python tests/live_open_smoke.py http://127.0.0.1:8000/mcp
 ```
 
@@ -64,8 +64,10 @@ The address is permanent once a directory lists the plugin. Do not submit with a
 | `DEEPINFRA_API_KEY` | Yes | none | Turns a search into a vector. Without it, search falls back to word matching. |
 | `OPEN_NEO4J_MAX_POOL` | No | 8 | Most database connections this server may hold |
 | `OPEN_DB_CONCURRENCY` | No | 6 | Most database queries at one time |
-| `OPEN_RATE_PER_MINUTE` | No | 240 | Requests per network address per minute |
-| `OPEN_RATE_PER_DAY` | No | 40000 | Requests per network address per day |
+| `OPEN_TRUST_REAL_IP` | No | true on `yochai-plugin` and `yochai-plugin-test`, false elsewhere | The gateway reads `RAILWAY_SERVICE_NAME` at startup. Set this option to false to override the default. Enable only if the ingress replaces X-Real-IP. |
+| `OPEN_RATE_PER_MINUTE` | No | 240 | Requests per IP address in 60 seconds |
+| `OPEN_CONNECTOR_RATE_MULTIPLIER` | No | 5 | Multiplies both limits for connector networks. Set to 1 to disable. |
+| `OPEN_RATE_PER_DAY` | No | 40000 | Requests per IP address in 24 hours |
 | `OPEN_MAX_IN_FLIGHT` | No | 48 | Most requests in progress on the whole server |
 | `OPEN_MIN_SCORE` | No | 0.76 | The lowest similarity a search result may have |
 | `OPEN_CACHE_SECONDS` | No | 900 | How long a result is remembered |
@@ -74,7 +76,13 @@ The address is permanent once a directory lists the plugin. Do not submit with a
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | No | empty | Saves daily usage counts. Needs `migrations/003_open_usage.sql`. |
 | `YOCHAI_APP_URL` | No | `https://www.yochai.wiki` | The site that passage links open |
 
-Claude and ChatGPT send requests from shared addresses on behalf of many people. For this reason the limits per address are high. The limit on database queries at one time is the real protection for the Yochai app.
+Every HTTP method on `/mcp` uses one budget per incoming IP address. Each request counts once, including a cache hit, an invalid request or an oversized body. A client over budget receives HTTP 429 and a `Retry-After` delay in seconds. Other paths such as the health check and the public feed have separate purposes and do not use this budget.
+
+The windows cover the previous 60 seconds and 24 hours. The daily change of the analytics identifier does not reset them. Each process has its own counters. A restart clears the counters. Use a shared limiter at the ingress if you need one budget across replicas.
+
+The default limits for shared connector addresses are 1,200 requests per minute and 200,000 per rolling day per IP. The server checks the source IP against the [ChatGPT connector list](https://openai.com/chatgpt-connectors.json) and the [Claude connector ranges](https://platform.claude.com/docs/en/api/ip-addresses). These networks can carry traffic from other services. An IP match does not authenticate a user or an app. Client names and user agents have no effect on quotas.
+
+The server loads the ChatGPT list in the background at startup and every 6 hours. Until a load succeeds, standard limits apply to ChatGPT. After a failure, the server retries every 5 minutes. Update the Claude ranges in `gateway/connector_ips.py` when Anthropic changes them. Keep proxy header rewriting off. Enable `OPEN_TRUST_REAL_IP` only if all traffic passes through an ingress that replaces that header.
 
 ## Pages the server shows
 
@@ -101,7 +109,7 @@ These counts cannot show how many different people use the plugin, or how many r
 | --- | --- | --- |
 | Tools answer "The library took too long to answer" | The graph is slow or busy | Check the Neo4j service. Lower `OPEN_DB_CONCURRENCY` if the Yochai app is affected. |
 | Search answers "these are word matches" | DeepInfra is down or the key is wrong | Check `DEEPINFRA_API_KEY` and the DeepInfra status page |
-| Many `429` answers | One address is over its limit | Check `/stats`. Raise `OPEN_RATE_PER_MINUTE` if the address is Claude or ChatGPT. |
+| Many `429` answers | One address is over its limit | Wait for the delay in `Retry-After` before sending another request. |
 | The Yochai app slows down | Public traffic is too heavy | Set `OPEN_MAX_IN_FLIGHT` to a low number, or stop the service. The app and the gateway keep running. |
 
 To turn the plugin server off, stop its Railway service. Nothing else depends on it.

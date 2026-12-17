@@ -88,7 +88,10 @@ async def main(url: str) -> int:
         tools = (await session.list_tools()).tools
         print(f"{init.serverInfo.name} at {url}: {len(tools)} tools")
         seen = set()
-        for name, arguments, check, meaning in CHECKS:
+        # Leave room for handshake, discovery and the final validation request.
+        for index, (name, arguments, check, meaning) in enumerate(CHECKS):
+            if index and index % 14 == 0:
+                await asyncio.sleep(61)
             seen.add(name)
             t0 = time.monotonic()
             try:

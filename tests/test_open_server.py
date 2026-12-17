@@ -1,14 +1,19 @@
 """The open server as the directories and the plugin see it. Offline: the graph
 is replaced by canned rows, and no network call is made."""
+import asyncio
 import json
 import re
+from contextlib import ExitStack
 from pathlib import Path
+from unittest.mock import patch
 
+import httpx
 import pytest
 from starlette.testclient import TestClient
 
 from gateway import config, open_server
 from gateway import open_tools as T
+from gateway.connector_ips import ConnectorIPs, parse_prefixes
 from gateway.limits import RateLimiter, Usage
 from gateway.refs import Catalog, TextInfo
 
@@ -23,7 +28,9 @@ EXPECTED_TOOLS = {
 
 @pytest.fixture(scope="module")
 def client():
-    with TestClient(open_server.build_app()) as c:
+    with ExitStack() as stack:
+        with patch.object(ConnectorIPs, "watch"):
+            c = stack.enter_context(TestClient(open_server.build_app()))
         yield c
 
 
@@ -223,18 +230,19 @@ def _gated(per_minute=2, usage=None):
     return TestClient(open_server.OpenGate(_ok_app, RateLimiter(per_minute, 1000), usage or Usage()))
 
 
-def test_gate_limits_each_address_and_says_when_to_retry():
+def test_gate_limits_each_address_and_says_when_to_retry(monkeypatch):
+    monkeypatch.setattr(config, "OPEN_TRUST_REAL_IP", True)
     usage = Usage()
     c = _gated(usage=usage)
     body = json.dumps({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "get_passage"}})
-    first = {"x-forwarded-for": "198.51.100.1"}
+    first = {"x-real-ip": "198.51.100.1"}
     assert c.post("/mcp", content=body, headers=first).status_code == 200
     assert c.post("/mcp", content=body, headers=first).status_code == 200
     refused = c.post("/mcp", content=body, headers=first)
     assert refused.status_code == 429 and int(refused.headers["retry-after"]) >= 1
     error = refused.json()
     assert error["id"] == 7 and "Too many requests" in error["error"]["message"]
-    assert c.post("/mcp", content=body, headers={"x-forwarded-for": "198.51.100.2"}).status_code == 200
+    assert c.post("/mcp", content=body, headers={"x-real-ip": "198.51.100.2"}).status_code == 200
     assert usage.snapshot()["calls_by_tool"] == {"get_passage": 4}
 
 
@@ -292,3 +300,173 @@ def test_openai_domain_challenge(client, monkeypatch):
     monkeypatch.setattr(config, "OPENAI_APPS_CHALLENGE", "token-123")
     r = client.get("/.well-known/openai-apps-challenge")
     assert r.status_code == 200 and r.text == "token-123"
+
+
+@pytest.mark.parametrize("service, expected", [
+    ("yochai-plugin", True), ("yochai-plugin-test", True), ("other", False), ("", False),
+])
+def test_proxy_defaults_do_not_depend_on_start_command(monkeypatch, service, expected):
+    import runpy
+
+    monkeypatch.setenv("RAILWAY_SERVICE_NAME", service)
+    monkeypatch.delenv("OPEN_TRUST_REAL_IP", raising=False)
+    assert runpy.run_path(config.__file__)["OPEN_TRUST_REAL_IP"] is expected
+    monkeypatch.setenv("OPEN_TRUST_REAL_IP", "false")
+    assert runpy.run_path(config.__file__)["OPEN_TRUST_REAL_IP"] is False
+
+
+def test_address_uses_only_trusted_ingress(monkeypatch):
+    header = (b"x-real-ip", b"::ffff:192.0.2.1")
+    scope = {"client": ("192.0.2.2", 9000), "headers": [header, (b"x-forwarded-for", b"192.0.2.3")]}
+    monkeypatch.setattr(config, "OPEN_TRUST_REAL_IP", False)
+    assert open_server._address(scope) == "192.0.2.2"
+    monkeypatch.setattr(config, "OPEN_TRUST_REAL_IP", True)
+    assert open_server._address(scope) == "192.0.2.1"
+    for headers in ([], [header, header], [(b"x-real-ip", b"invalid")], [(b"x-real-ip", b"::1%net")]):
+        assert open_server._address(dict(scope, headers=headers)) == "192.0.2.2"
+
+
+@pytest.mark.parametrize("address", ["160.79.104.1", "153.61.223.255", "::ffff:8.8.8.1"])
+def test_connector_quota_is_shared_across_methods(monkeypatch, address):
+    monkeypatch.setattr(config, "OPEN_TRUST_REAL_IP", True)
+    monkeypatch.setattr(config, "OPEN_CONNECTOR_RATE_MULTIPLIER", 5)
+    gate = open_server.OpenGate(_ok_app, RateLimiter(1, 2), Usage())
+    gate.connectors.chatgpt = parse_prefixes({"prefixes": [{"ipv4Prefix": "8.8.8.0/28"}]})
+    client = TestClient(gate, headers={"x-real-ip": address})
+    for method in ["GET", "POST", "DELETE", "OPTIONS", "POST"]:
+        assert client.request(method, "/mcp").status_code == 200
+    assert client.get("/mcp").status_code == 429
+
+
+def test_claimed_connectors_get_standard_limits(monkeypatch):
+    monkeypatch.setattr(config, "OPEN_TRUST_REAL_IP", False)
+    client = _gated(per_minute=1)
+    headers = {"user-agent": "ChatGPT", "x-real-ip": "160.79.104.1", "x-forwarded-for": "160.79.104.1"}
+    assert client.post("/mcp", headers=headers, json={"params": {"clientInfo": {"name": "Claude"}}}).status_code == 200
+    assert client.get("/mcp", headers=headers).status_code == 429
+    assert not ConnectorIPs().contains("153.61.215.255")  # outside Claude connector ranges
+
+
+def test_connector_day_limit_and_downgrade():
+    limiter = RateLimiter(2, 2)
+    for t in (0, 60, 120, 180):
+        assert limiter.check("ip", now=t, multiplier=2)[0]
+    assert limiter.check("ip", now=181, multiplier=2) == (False, 86400 - 181)
+    assert limiter.check("ip", now=181) == (False, 86400 + 120 - 181)
+
+
+async def test_connector_refresh_falls_back_to_standard_limits():
+    ips = ConnectorIPs()
+    request = httpx.Request("GET", "https://example.org")
+    with patch.object(httpx.AsyncClient, "get") as get:
+        data = {"prefixes": [{"ipv4Prefix": "8.8.8.0/28"}]}
+        get.return_value = httpx.Response(200, json=data, request=request)
+        await ips.refresh()
+        assert ips.contains("8.8.8.1") and not ips.contains("8.8.8.16")
+        data = {"prefixes": [{"ipv4Prefix": "0.0.0.0/0"}]}
+        get.return_value = httpx.Response(200, json=data, request=request)
+        await ips.refresh()
+        assert not ips.contains("8.8.8.1")
+        get.side_effect = httpx.ConnectTimeout("timeout")
+        await ips.refresh()
+        assert not ips.contains("8.8.8.1") and ips.contains("160.79.104.1")
+
+
+async def test_connector_watcher_retries_unexpected_errors_and_allows_cancellation():
+    ips = ConnectorIPs()
+    ips.chatgpt = parse_prefixes({"prefixes": [{"ipv4Prefix": "8.8.8.0/28"}]})
+    with patch.object(httpx.AsyncClient, "get", side_effect=[RuntimeError(), asyncio.CancelledError()]) as get:
+        with patch("gateway.connector_ips.asyncio.sleep") as sleep, pytest.raises(asyncio.CancelledError):
+            await ips.watch()
+        sleep.assert_awaited_once_with(300)
+        assert get.await_count == 2
+        assert not ips.chatgpt
+
+
+def test_midnight_rotates_analytics_without_resetting_quota():
+    usage = Usage()
+    client = TestClient(open_server.OpenGate(_ok_app, RateLimiter(10, 1), usage))
+    assert client.post("/mcp", json={}).status_code == 200
+    previous = usage.caller_id("testclient")
+    usage._day = "yesterday"
+    assert client.post("/mcp", json={}).status_code == 429
+    assert usage.caller_id("testclient") != previous
+
+
+def test_body_limit_includes_exact_boundary():
+    c = _gated()
+    assert c.post("/mcp", content=b" " * config.OPEN_MAX_BODY_BYTES).status_code == 200
+
+
+def test_mcp_methods_share_one_ip_budget(monkeypatch):
+    monkeypatch.setattr(config, "OPEN_TRUST_REAL_IP", True)
+    client = _gated()
+    first = {"x-real-ip": "192.0.2.1"}
+    assert client.get("/mcp", headers=first).status_code == 200
+    assert client.post("/mcp", json={}, headers=first).status_code == 200
+    for method in ("GET", "DELETE", "OPTIONS", "POST"):
+        reply = client.request(method, "/mcp/", headers=first)
+        assert reply.status_code == 429
+        assert int(reply.headers["retry-after"]) > 0
+    assert client.get("/healthz", headers=first).status_code == 200
+    assert client.get("/mcp", headers={"x-real-ip": "192.0.2.2"}).status_code == 200
+
+
+def test_oversized_requests_count_towards_the_ip_budget():
+    client = _gated(per_minute=1)
+    oversized = b"x" * (config.OPEN_MAX_BODY_BYTES + 1)
+    assert client.post("/mcp", content=oversized).status_code == 413
+    assert client.post("/mcp", content=oversized).status_code == 429
+    assert client.post("/mcp", json={}).status_code == 429
+
+
+def test_production_default_windows(monkeypatch):
+    import runpy
+
+    monkeypatch.delenv("OPEN_RATE_PER_MINUTE", raising=False)
+    monkeypatch.delenv("OPEN_RATE_PER_DAY", raising=False)
+    defaults = runpy.run_path(str(ROOT / "gateway/config.py"))
+    limiter = RateLimiter(defaults["OPEN_RATE_PER_MINUTE"], defaults["OPEN_RATE_PER_DAY"])
+    minute, day = 240, 40_000
+    assert all(limiter.check("a", now=0)[0] for _ in range(minute))
+    assert limiter.check("a", now=59) == (False, 1)
+    assert limiter.check("a", now=60)[0]
+    # Start with a partial minute so both limits are reached on the same request.
+    last = ((day - 1) // minute) * 60
+    for i in range(day):
+        now = last - ((day - 1 - i) // minute) * 60
+        assert limiter.check("b", now=now)[0]
+    assert limiter.check("b", now=last) == (False, 86400 - last)
+    assert limiter.check("b", now=86399) == (False, 1)
+    assert limiter.check("b", now=86400)[0]
+
+
+def test_public_graph_queries_are_fixed_read_templates():
+    """Review new template fragments and procedure calls before exposing them on the public server."""
+    import ast
+
+    from gateway.neo4j_client import _refuse_writes
+
+    module = ast.parse((ROOT / "gateway/open_tools.py").read_text())
+    fragments = {"_TU_RETURN": T._TU_RETURN, "_SU_RETURN": T._SU_RETURN, "_C_SHORT": T._C_SHORT}
+    queries = []
+    for call_node in ast.walk(module):
+        if not isinstance(call_node, ast.Call) or not isinstance(call_node.func, ast.Name):
+            continue
+        if call_node.func.id not in {"_read", "_gated_vector"}:
+            continue
+        template = call_node.args[0]
+        parts = template.values if isinstance(template, ast.JoinedStr) else [template]
+        query = ""
+        for part in parts:
+            if isinstance(part, ast.Constant):
+                query += part.value
+            else:
+                assert isinstance(part, ast.FormattedValue) and isinstance(part.value, ast.Name), call_node.lineno
+                assert part.format_spec is None and part.conversion == -1
+                query += fragments[part.value.id]
+        queries.append(query)
+        _refuse_writes(query)
+        for procedure in re.findall(r"\bCALL\s+(\S+?)(?=\s|\(|$)", query, flags=re.IGNORECASE):
+            assert procedure in {"db.index.vector.queryNodes", "db.index.fulltext.queryNodes"}
+    assert queries

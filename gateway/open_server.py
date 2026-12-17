@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import ipaddress
 import json
 import logging
 import re
@@ -30,6 +31,7 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, R
 from . import config
 from . import models as M
 from . import open_tools as T
+from .connector_ips import ConnectorIPs
 from .limits import RateLimiter, Usage, client_label, flush_usage_forever
 
 logging.basicConfig(level=logging.INFO)
@@ -405,11 +407,19 @@ def rpc_meta(body: bytes) -> dict[str, Any]:
     }
 
 
-def _address(scope: dict[str, Any], headers: dict[str, str]) -> str:
-    forwarded = headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return headers.get("x-real-ip") or (scope.get("client") or ("unknown", 0))[0]
+def _address(scope: dict[str, Any]) -> str:
+    peer = (scope.get("client") or ("unknown", 0))[0]
+    if not config.OPEN_TRUST_REAL_IP:
+        return peer
+    # Railway supplies one X-Real-IP. Never infer identity from a forwarded chain.
+    values = [v for k, v in scope.get("headers", []) if k.lower() == b"x-real-ip"]
+    if len(values) != 1 or b"%" in values[0]:
+        return peer
+    try:
+        addr = ipaddress.ip_address(values[0].decode("ascii").strip())
+    except ValueError:
+        return peer
+    return str(getattr(addr, "ipv4_mapped", None) or addr)
 
 
 class OpenGate:
@@ -418,18 +428,31 @@ class OpenGate:
 
     def __init__(self, app, limiter: RateLimiter | None = None, usage_counter: Usage | None = None):
         self.app = app
+        self.connectors = ConnectorIPs()
         self.limiter = limiter or RateLimiter(config.OPEN_RATE_PER_MINUTE, config.OPEN_RATE_PER_DAY)
         self.usage = usage_counter or usage
         self.in_flight = 0
         self._flusher: asyncio.Task | None = None
 
     async def __call__(self, scope, receive, send):
+        if scope["type"] == "lifespan" and config.OPEN_CONNECTOR_RATE_MULTIPLIER > 1:
+            async with asyncio.TaskGroup() as tasks:
+                watcher = tasks.create_task(self.connectors.watch())
+                try:
+                    return await self.app(scope, receive, send)
+                finally:
+                    watcher.cancel()
         if scope["type"] != "http" or not scope.get("path", "").rstrip("/").endswith("/mcp"):
             return await self.app(scope, receive, send)
         if self._flusher is None:
             self._flusher = asyncio.get_running_loop().create_task(flush_usage_forever(self.usage))
-        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        # One budget for all MCP transport methods, including cached replies and errors.
+        address = _address(scope)
+        multiplier = config.OPEN_CONNECTOR_RATE_MULTIPLIER if self.connectors.contains(address) else 1
+        allowed, wait = self.limiter.check(address, multiplier=multiplier)
         if scope["method"] != "POST":
+            if not allowed:
+                return await self._rate_limited(send, None, wait)
             return await self.app(scope, receive, send)
 
         body = b""
@@ -441,18 +464,19 @@ class OpenGate:
             body += message.get("body", b"")
             more = message.get("more_body", False)
             if len(body) > config.OPEN_MAX_BODY_BYTES:
+                if not allowed:
+                    return await self._rate_limited(send, None, wait)
                 return await self._refuse(send, 413, None, "The request is too large.", None)
 
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         meta = rpc_meta(body)
-        caller = self.usage.caller_id(_address(scope, headers))
+        caller = self.usage.caller_id(address)
         client = client_label(headers.get("user-agent"), meta.get("client_name"))
         T.current_client.set(client)   # tags the links in this request's results
-        allowed, wait = self.limiter.check(caller)
         if not allowed:
             self.usage.record(rpc_method=meta.get("method"), tool=meta.get("tool"), client=client, caller=caller,
                               ok=False, latency_ms=0)
-            return await self._refuse(send, 429, meta.get("id"),
-                                      f"Too many requests from this network. Try again in {wait} seconds.", wait)
+            return await self._rate_limited(send, meta.get("id"), wait)
         if self.in_flight >= config.OPEN_MAX_IN_FLIGHT:
             return await self._refuse(send, 503, meta.get("id"),
                                       "Yochai is handling many requests. Try again in a few seconds.", 5)
@@ -485,6 +509,9 @@ class OpenGate:
             self.in_flight -= 1
             self.usage.record(rpc_method=meta.get("method"), tool=meta.get("tool"), client=client, caller=caller,
                               ok=status < 400 and not tool_error, latency_ms=int((time.monotonic() - started) * 1000))
+
+    async def _rate_limited(self, send, rpc_id: Any, wait: int) -> None:
+        await self._refuse(send, 429, rpc_id, f"Too many requests from this network. Try again in {wait} seconds.", wait)
 
     @staticmethod
     async def _refuse(send, status: int, rpc_id: Any, message: str, retry_after: int | None) -> None:
@@ -520,7 +547,7 @@ def main() -> None:
     else:
         import uvicorn
 
-        uvicorn.run(get_app(), host=config.HOST, port=config.PORT)
+        uvicorn.run(get_app(), host=config.HOST, port=config.PORT, proxy_headers=False)
 
 
 if __name__ == "__main__":
