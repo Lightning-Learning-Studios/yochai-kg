@@ -56,7 +56,7 @@ The address is permanent once a directory lists the plugin. Do not submit with a
 | `DEEPINFRA_API_KEY` | Yes | none | Turns a search into a vector. Without it, search falls back to word matching. |
 | `OPEN_NEO4J_MAX_POOL` | No | 8 | Most database connections this server may hold |
 | `OPEN_DB_CONCURRENCY` | No | 6 | Most database queries at one time |
-| `OPEN_TRUST_REAL_IP` | No | false | The Railway start command enables this option and disables Uvicorn proxy rewriting. Enable only if the ingress replaces X-Real-IP. |
+| `OPEN_TRUST_REAL_IP` | No | true on `yochai-plugin` and `yochai-plugin-test`, false elsewhere | The gateway reads `RAILWAY_SERVICE_NAME` at startup. Set this option to false to override the default. Enable only if the ingress replaces X-Real-IP. |
 | `OPEN_RATE_PER_MINUTE` | No | 240 | Requests per IP address in 60 seconds |
 | `OPEN_CONNECTOR_RATE_MULTIPLIER` | No | 5 | Multiplies both limits for connector networks. Set to 1 to disable. |
 | `OPEN_RATE_PER_DAY` | No | 40000 | Requests per IP address in 24 hours |

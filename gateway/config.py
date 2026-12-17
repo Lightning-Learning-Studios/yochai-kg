@@ -76,7 +76,8 @@ def clamp_limit(requested: int | None) -> int:
 OPEN_NEO4J_MAX_POOL = int(os.getenv("OPEN_NEO4J_MAX_POOL", "8"))
 OPEN_DB_CONCURRENCY = int(os.getenv("OPEN_DB_CONCURRENCY", "6"))
 # Only enable behind an ingress that replaces X-Real-IP. Direct deployments use the socket peer.
-OPEN_TRUST_REAL_IP = os.getenv("OPEN_TRUST_REAL_IP", "false").lower() == "true"
+_railway_plugin = os.getenv("RAILWAY_SERVICE_NAME") in {"yochai-plugin", "yochai-plugin-test"}
+OPEN_TRUST_REAL_IP = os.getenv("OPEN_TRUST_REAL_IP", str(_railway_plugin)).lower() == "true"
 OPEN_RATE_PER_MINUTE = int(os.getenv("OPEN_RATE_PER_MINUTE", "240"))   # per network address
 OPEN_RATE_PER_DAY = int(os.getenv("OPEN_RATE_PER_DAY", "40000"))
 OPEN_CONNECTOR_RATE_MULTIPLIER = max(1, int(os.getenv("OPEN_CONNECTOR_RATE_MULTIPLIER", "5")))

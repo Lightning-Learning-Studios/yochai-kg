@@ -1,7 +1,9 @@
 """The open server as the directories and the plugin see it. Offline: the graph
 is replaced by canned rows, and no network call is made."""
+import asyncio
 import json
 import re
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
@@ -26,7 +28,9 @@ EXPECTED_TOOLS = {
 
 @pytest.fixture(scope="module")
 def client():
-    with patch.object(ConnectorIPs, "watch"), TestClient(open_server.build_app()) as c:
+    with ExitStack() as stack:
+        with patch.object(ConnectorIPs, "watch"):
+            c = stack.enter_context(TestClient(open_server.build_app()))
         yield c
 
 
@@ -298,6 +302,19 @@ def test_openai_domain_challenge(client, monkeypatch):
     assert r.status_code == 200 and r.text == "token-123"
 
 
+@pytest.mark.parametrize("service, expected", [
+    ("yochai-plugin", True), ("yochai-plugin-test", True), ("other", False), ("", False),
+])
+def test_proxy_defaults_do_not_depend_on_start_command(monkeypatch, service, expected):
+    import runpy
+
+    monkeypatch.setenv("RAILWAY_SERVICE_NAME", service)
+    monkeypatch.delenv("OPEN_TRUST_REAL_IP", raising=False)
+    assert runpy.run_path(config.__file__)["OPEN_TRUST_REAL_IP"] is expected
+    monkeypatch.setenv("OPEN_TRUST_REAL_IP", "false")
+    assert runpy.run_path(config.__file__)["OPEN_TRUST_REAL_IP"] is False
+
+
 def test_address_uses_only_trusted_ingress(monkeypatch):
     header = (b"x-real-ip", b"::ffff:192.0.2.1")
     scope = {"client": ("192.0.2.2", 9000), "headers": [header, (b"x-forwarded-for", b"192.0.2.3")]}
@@ -353,6 +370,17 @@ async def test_connector_refresh_falls_back_to_standard_limits():
         get.side_effect = httpx.ConnectTimeout("timeout")
         await ips.refresh()
         assert not ips.contains("8.8.8.1") and ips.contains("160.79.104.1")
+
+
+async def test_connector_watcher_retries_unexpected_errors_and_allows_cancellation():
+    ips = ConnectorIPs()
+    ips.chatgpt = parse_prefixes({"prefixes": [{"ipv4Prefix": "8.8.8.0/28"}]})
+    with patch.object(httpx.AsyncClient, "get", side_effect=[RuntimeError(), asyncio.CancelledError()]) as get:
+        with patch("gateway.connector_ips.asyncio.sleep") as sleep, pytest.raises(asyncio.CancelledError):
+            await ips.watch()
+        sleep.assert_awaited_once_with(300)
+        assert get.await_count == 2
+        assert not ips.chatgpt
 
 
 def test_midnight_rotates_analytics_without_resetting_quota():

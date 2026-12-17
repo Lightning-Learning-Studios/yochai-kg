@@ -42,9 +42,10 @@ class ConnectorIPs:
                 response = await client.get(CHATGPT_URL)
                 response.raise_for_status()
                 self.chatgpt = parse_prefixes(response.json())
-        except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+        except Exception:
+            # Keep failures in this optional feed out of the server lifespan task group.
             self.chatgpt = ()
-            log.warning("ChatGPT connector list unavailable. Using standard limits for ChatGPT.")
+            log.warning("ChatGPT connector list unavailable. Using standard limits for ChatGPT.", exc_info=True)
 
     async def watch(self):
         while True:
