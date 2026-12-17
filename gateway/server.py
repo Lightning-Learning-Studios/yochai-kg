@@ -18,7 +18,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from . import config, tools
 
 logging.basicConfig(level=logging.INFO)
-# Request URLs can carry caller keys, so the HTTP client logs warnings only.
+# Keys never go into request URLs (apikeys/store.py sends a hash in a POST body),
+# but request lines are still noise, so the HTTP client logs warnings only.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # Hosted behind a reverse proxy (Railway) with arbitrary forwarded Host headers,
@@ -245,7 +246,8 @@ def build_http_app():
 
     Key *issuance* (request form, Slack approval, email) does NOT live here — it's a
     readiverse-haven GCP function (infrastructure/gcp-functions/shared/yochai-kg-access).
-    The gateway only validates active keys against the shared yochai_kg_api_keys table.
+    The gateway only validates active keys against the shared yochai_kg_api_keys table,
+    by SHA-256 hash through the validate_yochai_kg_api_key() function.
     """
     from starlette.middleware.base import BaseHTTPMiddleware
     from starlette.responses import JSONResponse
@@ -271,7 +273,11 @@ def build_http_app():
             auth = request.headers.get("authorization", "")
             if auth.lower().startswith("bearer "):
                 provided = provided or auth[7:].strip()
-            ok, key_id = await _check_key(provided)
+            try:
+                ok, key_id = await _check_key(provided)
+            except key_store.KeyLookupUnavailable:
+                return JSONResponse({"error": "API key check is temporarily unavailable; retry shortly"},
+                                    status_code=503)
             if not ok:
                 return JSONResponse({"error": "invalid or missing API key"}, status_code=401)
             if key_id is None:
