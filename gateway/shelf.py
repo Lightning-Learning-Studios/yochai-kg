@@ -35,6 +35,7 @@ class Skill:
     author: str
     licence: str
     body: str
+    source_method_id: str | None = None
 
 
 def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
@@ -78,6 +79,11 @@ def load_all(sources: tuple[tuple[str, Path], ...] = SOURCES) -> dict[str, Skill
             name = (meta.get("name") or path.parent.name).strip().lower()
             if not body.strip() or name in skills:
                 continue   # core skills win a name clash; empty files are ignored
+            method_id = None
+            if kind == "community" and meta.get("source") == "yochai-create":
+                candidate = meta.get("source_method_id", "")
+                if re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", candidate):
+                    method_id = candidate.lower()
             skills[name] = Skill(
                 name=name,
                 kind=kind,
@@ -85,6 +91,7 @@ def load_all(sources: tuple[tuple[str, Path], ...] = SOURCES) -> dict[str, Skill
                 author=meta.get("author", "Yochai" if kind == "core" else "").strip(),
                 licence=(meta.get("license") or meta.get("licence") or "").strip(),
                 body=body.strip(),
+                source_method_id=method_id,
             )
     return skills
 
