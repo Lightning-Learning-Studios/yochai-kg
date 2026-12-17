@@ -6,9 +6,11 @@ to clients — this runs server-side only.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import secrets
+import time
 
 import httpx
 
@@ -67,22 +69,85 @@ async def set_status(request_id: str, status: str, decided_by: str | None = None
         return rows[0] if rows else None
 
 
+# --- key validation -------------------------------------------------------------
+# The key never goes into a web address. The gateway hashes it here and sends only
+# the SHA-256 hash, in a POST body, to validate_yochai_kg_api_key()
+# (migrations/004_api_key_hash.sql). Upstream request logs record addresses, not
+# bodies, and the hash cannot be turned back into a key.
+VALIDATE_RPC = "validate_yochai_kg_api_key"
+# Results are cached in memory by hash, so a busy key costs one lookup a minute.
+# A revoked key therefore keeps working for at most _CACHE_TTL_OK seconds.
+_CACHE_TTL_OK = 60.0
+_CACHE_TTL_MISS = 10.0
+_CACHE_MAX = 4096
+_cache: dict[str, tuple[float, str | None]] = {}  # key hash -> (expires at, key id or None)
+
+
+class KeyLookupUnavailable(Exception):
+    """The key store could not answer. The caller should reply 503, not 401."""
+
+
+def key_hash(api_key: str) -> str:
+    """Lowercase hex SHA-256 of the key; matches the database's key_hash column."""
+    return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+
+
+def clear_cache() -> None:
+    _cache.clear()
+
+
+def _cache_put(digest: str, key_id: str | None) -> None:
+    if len(_cache) >= _CACHE_MAX:
+        now = time.monotonic()
+        for k in [k for k, (exp, _) in _cache.items() if exp <= now]:
+            _cache.pop(k, None)
+        while len(_cache) >= _CACHE_MAX:  # still full: drop the oldest entries
+            _cache.pop(next(iter(_cache)))
+    ttl = _CACHE_TTL_OK if key_id else _CACHE_TTL_MISS
+    _cache[digest] = (time.monotonic() + ttl, key_id)
+
+
 async def validate_key(api_key: str) -> str | None:
     """Return the key's row id if the key exists and is active, else None.
+
+    Raises KeyLookupUnavailable when the key store cannot answer. Log lines and
+    errors name only the HTTP status or the error type, never the key, its hash
+    or the request address.
 
     Usage stats are NOT written here; the caller reports each request through
     record_usage_soon() once the response status and latency are known.
     """
     if not api_key or not configured():
         return None
-    async with httpx.AsyncClient(timeout=_TIMEOUT) as c:
-        r = await c.get(
-            f"{_base()}?api_key=eq.{api_key}&status=eq.active&select=id",
-            headers=_headers(),
-        )
-        if r.status_code != 200 or not r.json():
-            return None
-        return r.json()[0]["id"]
+    digest = key_hash(api_key)
+    hit = _cache.get(digest)
+    if hit and hit[0] > time.monotonic():
+        return hit[1]
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT) as c:
+            r = await c.post(
+                f"{SUPABASE_URL}/rest/v1/rpc/{VALIDATE_RPC}",
+                headers=_headers(),
+                json={"p_key_hash": digest},
+            )
+    except httpx.HTTPError as e:
+        log.error("key lookup failed: %s", type(e).__name__)
+        raise KeyLookupUnavailable from None
+    if r.status_code != 200:
+        if r.status_code == 404:
+            log.error("key lookup failed: %s is missing; apply migrations/004_api_key_hash.sql", VALIDATE_RPC)
+        else:
+            log.error("key lookup failed: HTTP %s", r.status_code)
+        raise KeyLookupUnavailable
+    try:
+        # PostgREST answers a scalar function with the bare JSON value: an id or null.
+        key_id = r.json() if r.content.strip() else None
+    except ValueError:
+        log.error("key lookup failed: response is not JSON")
+        raise KeyLookupUnavailable from None
+    key_id = key_id if isinstance(key_id, str) and key_id else None
+    _cache_put(digest, key_id)
+    return key_id
 
 
 # --- usage tracking -----------------------------------------------------------
@@ -132,7 +197,8 @@ async def record_usage(
             elif r.status_code >= 300:
                 log.warning("usage record failed: %s %s", r.status_code, r.text[:200])
     except Exception as e:  # noqa: BLE001 — best-effort by design
-        log.warning("usage record error: %s", e)
+        # The error type only: some httpx errors quote the request address.
+        log.warning("usage record error: %s", type(e).__name__)
 
 
 def record_usage_soon(key_id: str, **fields) -> None:
