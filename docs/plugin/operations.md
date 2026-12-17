@@ -57,8 +57,8 @@ The address is permanent once a directory lists the plugin. Do not submit with a
 | `OPEN_NEO4J_MAX_POOL` | No | 8 | Most database connections this server may hold |
 | `OPEN_DB_CONCURRENCY` | No | 6 | Most database queries at one time |
 | `OPEN_TRUST_REAL_IP` | No | false | The Railway start command enables this option and disables Uvicorn proxy rewriting. Enable only if the ingress replaces X-Real-IP. |
-| `OPEN_RATE_PER_MINUTE` | No | 20 | Requests per IP address in 60 seconds |
-| `OPEN_RATE_PER_DAY` | No | 3000 | Requests per IP address in 24 hours |
+| `OPEN_RATE_PER_MINUTE` | No | 240 | Requests per IP address in 60 seconds |
+| `OPEN_RATE_PER_DAY` | No | 40000 | Requests per IP address in 24 hours |
 | `OPEN_MAX_IN_FLIGHT` | No | 48 | Most requests in progress on the whole server |
 | `OPEN_MIN_SCORE` | No | 0.76 | The lowest similarity a search result may have |
 | `OPEN_CACHE_SECONDS` | No | 900 | How long a result is remembered |

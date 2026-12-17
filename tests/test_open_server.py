@@ -350,12 +350,16 @@ def test_production_default_windows(monkeypatch):
     monkeypatch.delenv("OPEN_RATE_PER_DAY", raising=False)
     defaults = runpy.run_path(str(ROOT / "gateway/config.py"))
     limiter = RateLimiter(defaults["OPEN_RATE_PER_MINUTE"], defaults["OPEN_RATE_PER_DAY"])
-    assert all(limiter.check("a", now=0)[0] for _ in range(20))
+    minute, day = 240, 40_000
+    assert all(limiter.check("a", now=0)[0] for _ in range(minute))
     assert limiter.check("a", now=59) == (False, 1)
     assert limiter.check("a", now=60)[0]
-    # Fill 150 minutes at 20 per minute. Both windows are full on the last call.
-    assert all(limiter.check("b", now=(i // 20) * 60)[0] for i in range(3000))
-    assert limiter.check("b", now=149 * 60) == (False, 86400 - 149 * 60)
+    # Start with a partial minute so both limits are reached on the same request.
+    last = ((day - 1) // minute) * 60
+    for i in range(day):
+        now = last - ((day - 1 - i) // minute) * 60
+        assert limiter.check("b", now=now)[0]
+    assert limiter.check("b", now=last) == (False, 86400 - last)
     assert limiter.check("b", now=86399) == (False, 1)
     assert limiter.check("b", now=86400)[0]
 
