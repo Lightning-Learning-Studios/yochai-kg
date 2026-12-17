@@ -14,12 +14,12 @@ import re
 import time
 from typing import Any
 
-from . import config, jcalendar, shelf
+from . import config, jcalendar, primary_runtime, shelf
 from . import models as M
 from .embeddings import embed_query
 from .limits import TTLCache
 from .neo4j_client import public_read
-from .refs import _TANAKH, Catalog, ParsedRef, TextInfo, daf_label, label_for_id
+from .refs import _TANAKH, _TRACTATE_VARIANTS, Catalog, ParsedRef, TextInfo, daf_label, label_for_id
 from .tools import _SU_FIELDS, _reference
 
 log = logging.getLogger("yochai.open")
@@ -529,7 +529,325 @@ async def _lanes(q: str, slug: str | None) -> tuple[list[dict[str, Any]], list[d
     return (v or []), k, p, v is not None
 
 
-async def search_passages(query: str, text: str | None = None, limit: int | None = None) -> M.SearchPassagesResult:
+def _translation_query(query: str) -> str:
+    """Bridge everyday English and common translation choices. Never supply a reference."""
+    # "Lie down" and "lying in bed" are unrelated to dishonesty.
+    if re.search(r"\b(?:peace|truth|honesty|deceit|falsehood)\b", query, re.IGNORECASE):
+        query = re.sub(r"\b(?:lying|lie|lies|alter the truth)\b", "depart from the truth", query, flags=re.IGNORECASE)
+    for pattern, replacement in (
+        (r"\bkeep (?:the )?peace\b", "preserve peace"),
+        (r"\bembarrass(?:ing)?\b", "humiliates"),
+        (r"\bsomeone\b", "another"),
+        (r"\bshedding blood\b", "spilling blood"),
+        (r"\bneighbor\b", "fellow"),
+    ):
+        query = re.sub(pattern, replacement, query, flags=re.IGNORECASE)
+    return query[:QUERY_CHARS]
+
+
+def _coverage(passage: M.Passage, terms: set[str]) -> int:
+    return _word_hits(f"{passage.english or ''} {passage.hebrew or ''}", terms)
+
+
+def _primary(passage: M.Passage) -> bool:
+    return primary_lift((passage.id or "").split("_", 1)[0]) >= 0.018
+
+
+# Normalize names before counting independent witnesses. A translation may
+# call the same book "Leviticus" in one excerpt and "Vayikra" in another.
+_BOOK_NAMES = {
+    alias.replace("-", " ").title(): title.replace("-", " ").title()
+    for title, aliases in (
+        *((names[0] if names else slug, (slug, *names)) for slug, names in _TANAKH.items()),
+        *((slug, (slug, *names)) for slug, names in _TRACTATE_VARIANTS.items()),
+        ("pirkei-avot", ("avot", "avos", "pirkei-avot", "pirkei-avos")),
+    )
+    for alias in aliases
+}
+_BIBLE_NAMES = {name.replace("-", " ").title() for slug, names in _TANAKH.items() for name in (slug, *names)}
+_LOCATION = r"[0-9]{1,3}(?:[ab]|:[0-9]{1,3})"
+_BOOK = r"(?:(?:Bava|Baba|Pirkei|Rosh|Moed|Avodah|[12]|I{1,2}) )?[A-Z][a-z']{2,25}"
+_CITE = re.compile(rf"\b({_BOOK}) (?:\()?({_LOCATION})\b")
+_BASE = re.compile(rf"(?: on |, )({_BOOK}) (?:Daf )?({_LOCATION})(?::[0-9]+)?$")
+_REVERSE = re.compile(rf"\bMishnah (\d{{1,3}}:\d{{1,3}}) of ({_BOOK})\b")
+
+
+def _citation_options(passages: list[M.Passage], terms: set[str]) -> list[tuple[str, bool]]:
+    """Rank commentary anchors and citations near matching words. Count each work once per location."""
+    witnesses: dict[str, set[str]] = {}
+    evidence: dict[str, int] = {}
+    for p in passages:
+        work = (p.id or "").split("_", 1)[0]
+        if not work:
+            continue
+        body = p.english or ""
+        refs = [(m[1], m[2], m.start(), False) for m in _CITE.finditer(body)]
+        refs.extend((m[2], m[1], m.start(), True) for m in _REVERSE.finditer(body))
+        base = _BASE.search(p.reference)
+        # Anthologies also use "Work, Section 1:2". Only infer a verse
+        # from a comma when a biblical book and commentary line are present.
+        if base and (" on " in p.reference or (
+            p.reference.count(":") >= 2 and base[1] in _BIBLE_NAMES
+        )):
+            refs.append((base[1], base[2], 0, True))
+            # A digest can use its own pagination, with the original daf in parentheses.
+            if local := re.match(r"^(?:\([A-Z.]+\) )?\((\d{1,3}[ab])\)", body):
+                refs.append((base[1], local[1], 0, True))
+        for book, location, pos, direct in refs:
+            if book == "Torah":  # A chapter number requires a specific book.
+                continue
+            ref = f"{_BOOK_NAMES.get(book, book)} {location}"
+            witnesses.setdefault(ref, set()).add(work)
+            nearby = _coverage(p, terms) if direct else _word_hits(body[max(0, pos - 140):pos + 160], terms)
+            # A commentary often opens with the words it explains.
+            opening = direct and _word_hits(body[pos:pos + 160], terms) == len(terms)
+            score = 2 * nearby + (3 if direct and nearby == len(terms) else int(direct)) + 2 * opening
+            evidence[ref] = max(score, evidence.get(ref, 0))
+
+    def weight(ref: str) -> int:
+        return evidence[ref] + 4 * min(2, len(witnesses[ref]) - 1)
+
+    # Two independent works, two matching terms, or a commentary
+    # matching one term of a short query can justify a lookup.
+    eligible = (
+        ref for ref in witnesses
+        if len(witnesses[ref]) >= 2 or evidence[ref] >= 4 or (len(terms) == 2 and evidence[ref] == 3)
+    )
+    # A translated verse can share few words with the quoted translation.
+    # Require three independent works and a near-complete quotation to
+    # consider that exception. A whole Talmud page is too broad for it.
+    return [
+        (ref, ":" in ref and len(witnesses[ref]) >= 3 and evidence[ref] >= 2 * len(terms))
+        for ref in sorted(eligible, key=weight, reverse=True)[:2]
+    ]
+
+
+def _recovery_terms(q: str) -> set[str]:
+    return set(_stems(_terms(_NIKUD.sub("", q)))) - {"sake", "may", "order"}
+
+
+def _word_hits(body: str, terms: set[str]) -> int:
+    # The feminine pronoun can be written with a pointed vav in the Torah.
+    body = _NIKUD.sub("", re.sub(r"הִ[\u0591-\u05af]*וא", "היא", body.lower())).replace("l ord", "lord")
+    words = set(_stems(re.findall(r"[a-z]+", body)))
+    if re.search(r"\bcommandments?\b", body):
+        words.add("mitzv")
+    for variants in ({"fellow", "anoth"}, {"lot", "porti"}):
+        if words & variants:
+            words.update(variants)
+    return sum(t in words if t.isascii() else t in body for t in terms)
+
+
+async def recover_primary(first: M.SearchPassagesResult, scope: str | None, n: int, search, lookup):
+    """Try at most two lookups within the shared deadline. Keep the first verified hit."""
+    q = first.query
+    # Remove the request for a citation, keeping the actual quoted words.
+    # Preserve the original query for the first pass and the returned result.
+    focus = re.sub(
+        r"^(?:where (?:does it say|is it written|can I find|do we learn)|"
+        r"what (?:is the source for|verse says|passage says)|"
+        r"(?:show|give) me (?:the )?(?:source|passage|verse) (?:for|about))\b"
+        r"(?: that)?[\s:]+", "", q, flags=re.IGNORECASE,
+    ).strip(' "“”?.')
+    alt = _translation_query(focus or q)
+    terms = _recovery_terms(alt)
+    if len(terms) < 2 or first.suggestions or (scope and not first.text):
+        return first
+    best = max((_coverage(p, terms) for p in first.passages[:3] if _primary(p)), default=0)
+    options = [] if scope else _citation_options(first.passages, terms)
+    # A primary text can itself quote a biblical verse. Keep the quoting
+    # passage alongside the verse, even if both have all the requested words.
+    if best == len(terms):
+        options = [option for option in options if ":" in option[0]]
+        if not options:
+            return first
+    prefer_translation = len(set(_terms(q)) - set(_terms(alt))) >= 2
+    # When several words have a translation variant, try the translated
+    # phrase before following a potentially tangential prose citation.
+    if prefer_translation:
+        alt = " ".join(t for t in alt.split() if t not in {"is", "like"})
+    if alt == focus and q.isascii() and (not scope or not first.passages):
+        keywords = " ".join(_terms(focus))
+        if keywords and (focus == q or not options):
+            alt = keywords
+    if best == len(terms):
+        alt = q
+    # Keep search and lookup separate. A failed alternate wording can still
+    # supply a citation, and a weak citation can leave room for a keyword search.
+    attempts: list[tuple[str | None, bool]] = list(options)
+    if alt and alt != q:
+        attempts.insert(0 if prefer_translation else 1, (None, False))
+    for _ in range(2):
+        if not attempts:
+            break
+        ref, corroborated = attempts.pop(0)
+        try:
+            if ref:
+                source = await lookup(ref)
+                candidates = [p.model_copy(update={
+                    "text_title": source.text_title, "author": source.author, "category": source.category,
+                    "translation_source": p.translation_source or source.translation_source,
+                }) for p in source.segments if _primary(p)]
+            else:
+                retry = await search(alt, scope, SEARCH_DEFAULT)
+                candidates = [p for p in retry.passages if _primary(p)]
+                if not scope and not attempts:
+                    attempts.extend(_citation_options(retry.passages, terms)[:1])
+        except (Busy, ValueError):
+            return first
+        found = _promote(first, candidates, terms, best, n, corroborated)
+        if found is not first:
+            return found
+    return first
+
+
+def _promote(first: M.SearchPassagesResult, candidates: list[M.Passage], terms: set[str],
+             best: int, n: int, corroborated: bool) -> M.SearchPassagesResult:
+    top = max((_coverage(p, terms) for p in candidates), default=0)
+    translated = corroborated and len(terms) >= 3 and top >= 1 and len(candidates) == 1
+    if not translated and (top < max(2, best, (len(terms) + 1) // 2) or (top == best and top < len(terms))):
+        return first
+    # Retain up to two independently matching works when both quote the same phrase.
+    existing = {p.reference for p in first.passages[:3]}
+    additions = []
+    for p in candidates:
+        if _coverage(p, terms) == top and p.reference not in existing:
+            additions.append(p)
+            existing.add(p.reference)
+    # Prefer excerpts with the matching words near the start.
+    additions.sort(key=lambda p: -_word_hits((p.english or "")[:120] + " " + (p.hebrew or "")[:120], terms))
+    if not additions or (top <= best and n == 1):
+        return first
+    additions = additions[:2] if top > best else additions[:1]
+    promoted = {p.reference for p in additions}
+    ordered = [p for p in first.passages if p.reference not in promoted]
+    # Keep the first result when the translation has weaker word overlap.
+    insert_at = 0 if top > best else 1
+    ordered[insert_at:insert_at] = additions
+    merged, seen, size = [], set(), 0
+    for p in ordered:
+        if len(merged) >= n:
+            break
+        if p.id in seen:
+            continue
+        size += len(p.hebrew or "") + len(p.english or "")
+        if size > RESPONSE_CHARS:
+            break
+        merged.append(p)
+        seen.add(p.id)
+    return first.model_copy(update={"passages": merged, "count": len(merged), "message": None})
+
+
+def _primary_results(query, rows, limit):
+    passages = []
+    # Reserve room for each result, even if the first few passages are long.
+    allowance = RESPONSE_CHARS // max(1, len(rows))
+    for group, ref, ident, en, he, source in rows[:limit]:
+        english = clean_english(en)
+        per_language = min(SEGMENT_CHARS, allowance // (2 if english and he else 1))
+        hebrew, cut_h = _clip(he, [per_language - 4])
+        english, cut_e = _clip(english, [per_language - 4])
+        if not english and not hebrew:
+            continue
+        passages.append(M.Passage(
+            reference=ref, id=ident, text_title=ref.rsplit(" ", 1)[0],
+            category={"Bavli": "talmud_bavli", "Mishnah": "mishnah", "Tanakh": "tanakh"}[group],
+            hebrew=hebrew, english=english, translation_source=credit(source, english),
+            link=link_for(ident), truncated=cut_e or cut_h,
+        ))
+    return M.SearchPassagesResult(query=query, count=len(passages), passages=passages,
+                                  message=None if passages else "No matching primary passage.")
+
+
+def _blend(first, primary, limit):
+    if not primary.passages:
+        return first
+    if not first.passages:
+        # Without a library match, require independent wording support for
+        # each excerpt. A lone overlapping word can be incidental.
+        terms = _recovery_terms(first.query)
+        supported = [p for p in primary.passages if _coverage(p, terms) >= 2][:limit]
+        if not supported:
+            return first
+        return primary.model_copy(update={"passages": supported, "count": len(supported)})
+    # Keep both leaders. Only put a primary passage ahead of a commentary
+    # when its own wording supports the query, even under vector fallback.
+    terms = _recovery_terms(_translation_query(first.query))
+    leader = primary.passages[0]
+    anchors = [first.passages[0], leader]
+    if not _primary(anchors[0]) and _coverage(leader, terms) >= max(2, (len(terms) + 1) // 2):
+        anchors.reverse()
+    ordered = [*anchors, *primary.passages[1:max(1, limit - 2)], *first.passages[1:], *primary.passages]
+    seen, passages, remaining = set(), [], RESPONSE_CHARS
+    for p in ordered:
+        if len(passages) >= limit:
+            break
+        size = len(p.english or "") + len(p.hebrew or "")
+        if p.reference in seen or size > remaining:
+            continue
+        passages.append(p)
+        seen.add(p.reference)
+        remaining -= size
+    return first.model_copy(update={"passages": passages, "count": len(passages)})
+
+
+async def search_passages(query: str, text: str | None = None, limit: int | None = None,
+                          primary_only: bool = False) -> M.SearchPassagesResult:
+    n = _limit(limit, SEARCH_DEFAULT, SEARCH_MAX)
+    q = (query or "").strip()[:QUERY_CHARS]
+    if len(q) < 2:
+        raise ValueError("Give a question or topic to search for, for example 'welcoming guests'.")
+    engine = primary_runtime.runtime
+    if primary_only:
+        if text and text.strip():
+            raise ValueError("Use either primary_only or a named text.")
+        if engine is None:
+            raise Busy("Primary search is offline.")
+        rows = await engine.search(q, n)
+        if rows is None:
+            raise Busy("Primary search is busy.")
+        return _primary_results(q, rows, n)
+    if engine is None or (text and text.strip()):
+        return await _recover(await _search_once(q, text, n), text, n)
+    if n == 1:
+        # Preserve the library's single best answer when it has one.
+        first = await _recover(await _search_once(q, text, n), text, n)
+        if first.passages:
+            return first
+        rows = await engine.search(q, n)
+        return _blend(first, _primary_results(q, rows, n), n) if rows else first
+    # Both jobs have their own bounded resources.
+    local = asyncio.create_task(engine.search(q, n))
+    try:
+        try:
+            first = await _search_once(q, text, n)
+        except Busy:
+            rows = await local
+            if not rows:
+                raise
+            result = _primary_results(q, rows, n)
+            result.message = "Only primary texts are available at the moment."
+            return result
+        rows = await local
+        # No additional graph round trips when local retrieval succeeded.
+        if rows:
+            return _blend(first, _primary_results(q, rows, n), n)
+        return await _recover(first, text, n)
+    finally:
+        if not local.done():
+            local.cancel()
+
+
+async def _recover(first: M.SearchPassagesResult, text: str | None, n: int) -> M.SearchPassagesResult:
+    if not config.OPEN_SEARCH_RECOVERY:
+        return first
+    try:
+        return await asyncio.wait_for(recover_primary(first, text, n, _search_once, get_passage), timeout=5)
+    except TimeoutError:
+        return first
+
+
+async def _search_once(query: str, text: str | None = None, limit: int | None = None) -> M.SearchPassagesResult:
     q = (query or "").strip()[:QUERY_CHARS]
     if len(q) < 2:
         raise ValueError("Give a question or topic to search for, for example 'welcoming guests'.")

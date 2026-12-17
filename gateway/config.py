@@ -81,6 +81,7 @@ OPEN_MAX_IN_FLIGHT = int(os.getenv("OPEN_MAX_IN_FLIGHT", "48"))        # whole s
 # Lowest vector score a search hit may have (Neo4j reports cosine as (1 + cos) / 2).
 # Measured on the live graph: on-topic questions score 0.80 to 0.85, off-topic ones 0.71 to 0.74.
 OPEN_MIN_SCORE = float(os.getenv("OPEN_MIN_SCORE", "0.76"))
+OPEN_SEARCH_RECOVERY = os.getenv("YOCHAI_SEARCH_RECOVERY") == "1"
 OPEN_CACHE_SECONDS = float(os.getenv("OPEN_CACHE_SECONDS", "900"))
 OPEN_CACHE_ITEMS = int(os.getenv("OPEN_CACHE_ITEMS", "3000"))
 OPEN_CATALOG_SECONDS = float(os.getenv("OPEN_CATALOG_SECONDS", "21600"))
