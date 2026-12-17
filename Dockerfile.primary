@@ -8,4 +8,4 @@ COPY scripts/build_primary.py scripts/primary_assets.py scripts/primary_catalog.
 COPY shelf shelf
 COPY plugin plugin
 USER 10001
-CMD ["sh", "-c", "exec python -m uvicorn gateway.open_server:get_app --factory --host 0.0.0.0 --port ${PORT:-8080}"]
+CMD ["sh", "-c", "exec python -m uvicorn --no-proxy-headers gateway.open_server:get_app --factory --host 0.0.0.0 --port ${PORT:-8080}"]
