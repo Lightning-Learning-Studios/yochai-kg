@@ -63,6 +63,8 @@ Set GATEWAY_ENV to the normal open gateway environment file. The builder reads t
 
 ## Operation
 
+Search recovery is off by default. Set `YOCHAI_SEARCH_RECOVERY=1` and restart the gateway to enable alternate wording and citation lookup. Recovery can add up to two graph calls per search. It has a five-second timeout. Set the variable to `0` or remove it and restart to disable recovery. The CPU index and search recovery have independent settings.
+
 - Set `YOCHAI_PRIMARY_DIR` before startup to enable the index and expose `primary_only` on search_passages. Invalid core assets fail startup. Unset the variable and restart to restore the previous search path.
 - With `primary_only=true`, the gateway skips the graph. A named text cannot use this flag. Named searches stay within the requested book. A single-result request tries the library first. Other unscoped searches run both paths concurrently. If the library finds nothing, the gateway keeps only primary excerpts that match at least two distinct query terms after normalization. If the library reports busy, the response identifies partial coverage.
 - Two retrieval workers accept up to 14 waiting jobs. Retrieval has a 1 s deadline. When retrieval is unavailable the combined search uses library recovery. Primary-only requests report busy.

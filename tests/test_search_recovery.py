@@ -1,4 +1,5 @@
 """Offline primary source recovery tests."""
+import runpy
 from unittest.mock import AsyncMock
 
 from gateway import models as M
@@ -14,7 +15,24 @@ def passage(slug, reference, english):
     return M.Passage(id=slug + "_1_1", reference=reference, english=english)
 
 
+async def test_search_skips_recovery_by_default(monkeypatch):
+    monkeypatch.delenv("YOCHAI_SEARCH_RECOVERY", raising=False)
+    defaults = runpy.run_path(T.config.__file__)
+    monkeypatch.setattr(T.config, "OPEN_SEARCH_RECOVERY", defaults["OPEN_SEARCH_RECOVERY"])
+    first = result("lying for the sake of peace")
+    search = AsyncMock(return_value=first)
+    recover = AsyncMock()
+    monkeypatch.setattr(T, "_search_once", search)
+    monkeypatch.setattr(T, "recover_primary", recover)
+    assert await T.search_passages(first.query, limit=1) is first
+    search.assert_awaited_once_with(first.query, None, 1)
+    recover.assert_not_awaited()
+
+
 async def test_retry_respects_scope_and_returns_the_original_query(monkeypatch):
+    monkeypatch.setenv("YOCHAI_SEARCH_RECOVERY", "1")
+    enabled = runpy.run_path(T.config.__file__)
+    monkeypatch.setattr(T.config, "OPEN_SEARCH_RECOVERY", enabled["OPEN_SEARCH_RECOVERY"])
     first = result("lying for the sake of peace", text="Yevamot")
     hit = passage("bavli-yevamot", "Yevamot 65b", "depart from the truth to preserve peace")
     search = AsyncMock(side_effect=[first, result("alternate", hit)])

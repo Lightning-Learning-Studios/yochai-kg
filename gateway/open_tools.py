@@ -839,6 +839,8 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
 
 
 async def _recover(first: M.SearchPassagesResult, text: str | None, n: int) -> M.SearchPassagesResult:
+    if not config.OPEN_SEARCH_RECOVERY:
+        return first
     try:
         return await asyncio.wait_for(recover_primary(first, text, n, _search_once, get_passage), timeout=5)
     except TimeoutError:
