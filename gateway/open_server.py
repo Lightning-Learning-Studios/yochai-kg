@@ -31,6 +31,7 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, R
 from . import config
 from . import models as M
 from . import open_tools as T
+from .connector_ips import ConnectorIPs
 from .limits import RateLimiter, Usage, client_label, flush_usage_forever
 
 logging.basicConfig(level=logging.INFO)
@@ -427,19 +428,28 @@ class OpenGate:
 
     def __init__(self, app, limiter: RateLimiter | None = None, usage_counter: Usage | None = None):
         self.app = app
+        self.connectors = ConnectorIPs()
         self.limiter = limiter or RateLimiter(config.OPEN_RATE_PER_MINUTE, config.OPEN_RATE_PER_DAY)
         self.usage = usage_counter or usage
         self.in_flight = 0
         self._flusher: asyncio.Task | None = None
 
     async def __call__(self, scope, receive, send):
+        if scope["type"] == "lifespan" and config.OPEN_CONNECTOR_RATE_MULTIPLIER > 1:
+            async with asyncio.TaskGroup() as tasks:
+                watcher = tasks.create_task(self.connectors.watch())
+                try:
+                    return await self.app(scope, receive, send)
+                finally:
+                    watcher.cancel()
         if scope["type"] != "http" or not scope.get("path", "").rstrip("/").endswith("/mcp"):
             return await self.app(scope, receive, send)
         if self._flusher is None:
             self._flusher = asyncio.get_running_loop().create_task(flush_usage_forever(self.usage))
         # One budget for all MCP transport methods, including cached replies and errors.
         address = _address(scope)
-        allowed, wait = self.limiter.check(address)
+        multiplier = config.OPEN_CONNECTOR_RATE_MULTIPLIER if self.connectors.contains(address) else 1
+        allowed, wait = self.limiter.check(address, multiplier=multiplier)
         if scope["method"] != "POST":
             if not allowed:
                 return await self._rate_limited(send, None, wait)
@@ -537,7 +547,7 @@ def main() -> None:
     else:
         import uvicorn
 
-        uvicorn.run(get_app(), host=config.HOST, port=config.PORT)
+        uvicorn.run(get_app(), host=config.HOST, port=config.PORT, proxy_headers=False)
 
 
 if __name__ == "__main__":

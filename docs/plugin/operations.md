@@ -20,7 +20,7 @@ The two servers share the code and the Neo4j database. They do not share a proce
 ```
 pip install -e ".[dev]"
 export NEO4J_YOCHAI_URI=... NEO4J_YOCHAI_USERNAME=... NEO4J_YOCHAI_PASSWORD=... DEEPINFRA_API_KEY=...
-python -m uvicorn gateway.open_server:get_app --factory --port 8000
+python -m uvicorn --no-proxy-headers gateway.open_server:get_app --factory --port 8000
 python tests/live_open_smoke.py http://127.0.0.1:8000/mcp
 ```
 
@@ -58,6 +58,7 @@ The address is permanent once a directory lists the plugin. Do not submit with a
 | `OPEN_DB_CONCURRENCY` | No | 6 | Most database queries at one time |
 | `OPEN_TRUST_REAL_IP` | No | false | The Railway start command enables this option and disables Uvicorn proxy rewriting. Enable only if the ingress replaces X-Real-IP. |
 | `OPEN_RATE_PER_MINUTE` | No | 240 | Requests per IP address in 60 seconds |
+| `OPEN_CONNECTOR_RATE_MULTIPLIER` | No | 5 | Multiplies both limits for connector networks. Set to 1 to disable. |
 | `OPEN_RATE_PER_DAY` | No | 40000 | Requests per IP address in 24 hours |
 | `OPEN_MAX_IN_FLIGHT` | No | 48 | Most requests in progress on the whole server |
 | `OPEN_MIN_SCORE` | No | 0.76 | The lowest similarity a search result may have |
@@ -71,7 +72,9 @@ Every HTTP method on `/mcp` uses one budget per incoming IP address. Each reques
 
 The windows cover the previous 60 seconds and 24 hours. The daily change of the analytics identifier does not reset them. Each process has its own counters. A restart clears the counters. Use a shared limiter at the ingress if you need one budget across replicas.
 
-Claude and ChatGPT send requests from shared addresses on behalf of many people. Users on the same address share both limits.
+The default limits for shared connector addresses are 1,200 requests per minute and 200,000 per rolling day per IP. The server checks the source IP against the [ChatGPT connector list](https://openai.com/chatgpt-connectors.json) and the [Claude connector ranges](https://platform.claude.com/docs/en/api/ip-addresses). These networks can carry traffic from other services. An IP match does not authenticate a user or an app. Client names and user agents have no effect on quotas.
+
+The server loads the ChatGPT list in the background at startup and every 6 hours. Until a load succeeds, standard limits apply to ChatGPT. After a failure, the server retries every 5 minutes. Update the Claude ranges in `gateway/connector_ips.py` when Anthropic changes them. Keep proxy header rewriting off. Enable `OPEN_TRUST_REAL_IP` only if all traffic passes through an ingress that replaces that header.
 
 ## Pages the server shows
 

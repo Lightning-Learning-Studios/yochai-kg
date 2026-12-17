@@ -3,12 +3,15 @@ is replaced by canned rows, and no network call is made."""
 import json
 import re
 from pathlib import Path
+from unittest.mock import patch
 
+import httpx
 import pytest
 from starlette.testclient import TestClient
 
 from gateway import config, open_server
 from gateway import open_tools as T
+from gateway.connector_ips import ConnectorIPs, parse_prefixes
 from gateway.limits import RateLimiter, Usage
 from gateway.refs import Catalog, TextInfo
 
@@ -23,7 +26,7 @@ EXPECTED_TOOLS = {
 
 @pytest.fixture(scope="module")
 def client():
-    with TestClient(open_server.build_app()) as c:
+    with patch.object(ConnectorIPs, "watch"), TestClient(open_server.build_app()) as c:
         yield c
 
 
@@ -304,6 +307,52 @@ def test_address_uses_only_trusted_ingress(monkeypatch):
     assert open_server._address(scope) == "192.0.2.1"
     for headers in ([], [header, header], [(b"x-real-ip", b"invalid")], [(b"x-real-ip", b"::1%net")]):
         assert open_server._address(dict(scope, headers=headers)) == "192.0.2.2"
+
+
+@pytest.mark.parametrize("address", ["160.79.104.1", "153.61.223.255", "::ffff:8.8.8.1"])
+def test_connector_quota_is_shared_across_methods(monkeypatch, address):
+    monkeypatch.setattr(config, "OPEN_TRUST_REAL_IP", True)
+    monkeypatch.setattr(config, "OPEN_CONNECTOR_RATE_MULTIPLIER", 5)
+    gate = open_server.OpenGate(_ok_app, RateLimiter(1, 2), Usage())
+    gate.connectors.chatgpt = parse_prefixes({"prefixes": [{"ipv4Prefix": "8.8.8.0/28"}]})
+    client = TestClient(gate, headers={"x-real-ip": address})
+    for method in ["GET", "POST", "DELETE", "OPTIONS", "POST"]:
+        assert client.request(method, "/mcp").status_code == 200
+    assert client.get("/mcp").status_code == 429
+
+
+def test_claimed_connectors_get_standard_limits(monkeypatch):
+    monkeypatch.setattr(config, "OPEN_TRUST_REAL_IP", False)
+    client = _gated(per_minute=1)
+    headers = {"user-agent": "ChatGPT", "x-real-ip": "160.79.104.1", "x-forwarded-for": "160.79.104.1"}
+    assert client.post("/mcp", headers=headers, json={"params": {"clientInfo": {"name": "Claude"}}}).status_code == 200
+    assert client.get("/mcp", headers=headers).status_code == 429
+    assert not ConnectorIPs().contains("153.61.215.255")  # outside Claude connector ranges
+
+
+def test_connector_day_limit_and_downgrade():
+    limiter = RateLimiter(2, 2)
+    for t in (0, 60, 120, 180):
+        assert limiter.check("ip", now=t, multiplier=2)[0]
+    assert limiter.check("ip", now=181, multiplier=2) == (False, 86400 - 181)
+    assert limiter.check("ip", now=181) == (False, 86400 + 120 - 181)
+
+
+async def test_connector_refresh_falls_back_to_standard_limits():
+    ips = ConnectorIPs()
+    request = httpx.Request("GET", "https://example.org")
+    with patch.object(httpx.AsyncClient, "get") as get:
+        data = {"prefixes": [{"ipv4Prefix": "8.8.8.0/28"}]}
+        get.return_value = httpx.Response(200, json=data, request=request)
+        await ips.refresh()
+        assert ips.contains("8.8.8.1") and not ips.contains("8.8.8.16")
+        data = {"prefixes": [{"ipv4Prefix": "0.0.0.0/0"}]}
+        get.return_value = httpx.Response(200, json=data, request=request)
+        await ips.refresh()
+        assert not ips.contains("8.8.8.1")
+        get.side_effect = httpx.ConnectTimeout("timeout")
+        await ips.refresh()
+        assert not ips.contains("8.8.8.1") and ips.contains("160.79.104.1")
 
 
 def test_midnight_rotates_analytics_without_resetting_quota():

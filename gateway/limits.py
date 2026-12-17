@@ -66,7 +66,7 @@ class RateLimiter:
         self._day: dict[str, deque[float]] = defaultdict(deque)
         self._last_sweep = time.monotonic()
 
-    def check(self, caller: str, now: float | None = None) -> tuple[bool, int]:
+    def check(self, caller: str, now: float | None = None, *, multiplier: int = 1) -> tuple[bool, int]:
         """Return (allowed, seconds to wait when refused)."""
         now = time.monotonic() if now is None else now
         caller = hashlib.blake2b(caller.encode(), key=self._key, digest_size=16).hexdigest()
@@ -76,8 +76,11 @@ class RateLimiter:
         while d and d[0] <= now - 86400:
             d.popleft()
         # Both windows must have space before the next request can succeed.
-        retry_at = max(m[0] + 60 if len(m) >= self.per_minute else now,
-                       d[0] + 86400 if len(d) >= self.per_day else now)
+        # A network can lose its higher quota during a refresh. Keep its history
+        # and wait until enough entries expire for the current limits.
+        minute, day = self.per_minute * multiplier, self.per_day * multiplier
+        retry_at = max(m[-minute] + 60 if len(m) >= minute else now,
+                       d[-day] + 86400 if len(d) >= day else now)
         if retry_at > now:
             return False, max(1, math.ceil(retry_at - now))
         m.append(now)
