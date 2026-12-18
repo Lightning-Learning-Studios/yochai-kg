@@ -125,3 +125,31 @@ outline), load a **skill** from [`/skills`](../skills/README.md).
 
 > Everything returned is derived study material with a link back to the source. Verify against
 > the primary text. This is a chavruta, not a posek — see [disclaimer.md](./disclaimer.md).
+
+## Yochai Create
+
+Use the authenticated HTTP endpoint from the [Yochai API guide](https://yochai-kg-access-613409150384.us-east1.run.app/docs).
+In Yochai Settings, open API Access. If your key only reads the graph, select **Enable Create access**.
+Update the private MCP configuration with the new key and reconnect.
+Keep the key out of chat and source control. It can act as your account.
+
+Try asking your agent to save a private skill from a recent lesson and show you a preview with another passage.
+
+| Tool | Purpose |
+| --- | --- |
+| `list_my_skills` | Find your drafts and published skills. |
+| `get_skill` | Read a skill and its current version. |
+| `create_skill` | Save a private draft. Use the same request UUID when you retry the same save. |
+| `update_skill` | Save a complete revision with the expected version ID. This withdraws pending review. |
+| `run_skill` | Create a run record and get the instructions for a preview in your agent. |
+| `get_run_status` | Check the run and any recorded output. |
+| `submit_skill` | Request confirmation for a specific version and submit it for review. |
+| `get_submission_status` | Check the review history and feedback. |
+
+Yochai chat provides the input for a recorded run. A local preview uses the agent and leaves the run record unchanged.
+Check the draft before you confirm submission. Use a client that shows MCP confirmation forms to you.
+If your client cannot request confirmation, submit from **My Skills** in Yochai. A reviewer decides whether to publish the version.
+
+The gateway registers these tools on the HTTP server when `GATEWAY_REQUIRE_API_KEY=true`.
+Each call needs a personal key. Static allowlist keys cannot access Create.
+The gateway sends the key to the documented Create API host. The API checks account permissions for each request.
