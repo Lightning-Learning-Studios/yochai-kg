@@ -11,11 +11,15 @@ import json
 import logging
 import os
 import time
+from functools import cache
 
+from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+from mcp.server.auth.provider import AccessToken
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
 from . import config, tools
+from .create import register_create_tools
 
 logging.basicConfig(level=logging.INFO)
 # Request URLs can carry caller keys, so the HTTP client logs warnings only.
@@ -239,6 +243,11 @@ def _rpc_meta(raw: bytes) -> dict:
     return meta
 
 
+@cache
+def _register_create_once(server: FastMCP) -> None:
+    register_create_tools(server)
+
+
 def build_http_app():
     """Return the Streamable-HTTP ASGI app: the MCP endpoint at /mcp plus an API-key
     gate that validates against the static allowlist and the Supabase key store.
@@ -252,6 +261,8 @@ def build_http_app():
 
     from apikeys import store as key_store
 
+    if config.REQUIRE_API_KEY:
+        _register_create_once(mcp)
     http_app = mcp.streamable_http_app()
 
     async def _check_key(provided: str) -> tuple[bool, str | None]:
@@ -277,6 +288,10 @@ def build_http_app():
             if key_id is None:
                 return await call_next(request)
 
+            # Bind to this validated HTTP request, never to the session or process.
+            # The SDK compares this principal with the owner on every session request.
+            request.scope["user"] = AuthenticatedUser(AccessToken(token="", client_id=key_id, scopes=[]))
+            request.state.create_key = provided
             # Usage tracking: metadata only (method / tool / client), never arguments.
             started = time.monotonic()
             meta = _rpc_meta(await request.body()) if request.method == "POST" else {}
