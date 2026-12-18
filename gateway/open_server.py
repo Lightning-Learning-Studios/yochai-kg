@@ -50,7 +50,8 @@ mcp = FastMCP(
         "17,600 concepts. The tools find and quote real passages, show commentaries and cross-references, map "
         "Talmud discussions, trace how ideas relate, and report the Jewish calendar. Every passage comes with "
         "its reference, the source of its English translation and a link to read it on yochai.wiki. When you "
-        "cite a passage, use the link the tool returned for it and name the translation. Do not write links "
+        "cite a passage, use the link the tool returned for it and name the translation. When the translation "
+        "source is a licence credit that names a License, show that credit whole under the quote. Do not write links "
         "from memory. Yochai is a study aid, not a rabbinic authority."
     ),
     website_url="https://www.yochai.wiki",

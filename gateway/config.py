@@ -52,6 +52,9 @@ MAX_LIMIT = int(os.getenv("GATEWAY_MAX_LIMIT", "25"))  # hard cap on every tool'
 # --- Deep links --------------------------------------------------------------
 APP_URL = os.getenv("YOCHAI_APP_URL", "https://www.yochai.wiki").rstrip("/")
 
+# Licence credit lines for English that requires attribution (CC-BY). On by default; "false" turns them off.
+LICENCE_CREDITS = os.getenv("GATEWAY_LICENCE_CREDITS", "true").lower() not in {"0", "false", "no", "off"}
+
 # --- Gateway auth (free API keys) --------------------------------------------
 # Comma-separated allowlist of accepted keys. When REQUIRE_API_KEY is false
 # (default, for local dev) all requests are allowed.
