@@ -33,7 +33,7 @@ class Passage(BaseModel):
     era: str | None = None
     hebrew: str | None = Field(None, description="Original text, Hebrew or Aramaic.")
     english: str | None = None
-    translation_source: str | None = Field(None, description="Where the English came from. Show it with the quote.")
+    translation_source: str | None = Field(None, description="Where the English came from. Show it with the quote. A licence credit (it names a License) must be shown whole.")
     link: str | None = Field(None, description="Opens this passage in the Yochai reader. Cite the passage with this link.")
     relevance: float | None = Field(None, description="Search similarity from 0 to 1. Absent for exact lookups.")
     truncated: bool = Field(False, description="True when the text was cut to fit the length cap.")
@@ -54,7 +54,7 @@ class PassageResult(BaseModel):
     text_title: str | None = None
     author: str | None = None
     category: str | None = None
-    translation_source: str | None = Field(None, description="Where the English came from. Show it with the quote.")
+    translation_source: str | None = Field(None, description="Where the English came from. Show it with the quote. A licence credit (it names a License) must be shown whole.")
     segments: list[Passage] = Field(default_factory=list, description="The verses or lines, in order.")
     link: str | None = None
     truncated: bool = False
