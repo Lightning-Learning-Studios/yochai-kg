@@ -711,7 +711,7 @@ async def get_passage(reference: str) -> M.PassageResult:
                 seg.translation_source = None
         return M.PassageResult(
             found=True, **base, translation_source=source, segments=segments, link=link, truncated=cut,
-            continue_from=continue_from,
+            citation=f"[{label}]({link})" if link else None, continue_from=continue_from,
             message=("The passage is longer than one response allows. Ask for the reference in "
                      "'continue_from' to read on, or open the link.") if continue_from else None)
 
@@ -846,6 +846,8 @@ async def _commentaries(label: str, catalog: Catalog, ids: list[str], names_requ
                 selected.update(matches)
             ordered = [slug for slug in ordered if slug in selected]
         message = f"No commentary found on {label} by {', '.join(missing)}." if missing else None
+        if message and names:
+            message += f" Available: {', '.join(names[:12])}."
         picked: list[dict[str, Any]] = []
         depth = 0
         while len(picked) < n and any(len(by_slug[s]) > depth for s in ordered):   # one note per commentator, then a second

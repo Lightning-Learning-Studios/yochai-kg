@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel as _PydanticModel
-from pydantic import ConfigDict, Field, computed_field
+from pydantic import Field
 
 
 class BaseModel(_PydanticModel):
@@ -33,9 +33,6 @@ class LineCitation(BaseModel):
 
 
 class Passage(BaseModel):
-    # FastMCP builds the tool schema in validation mode. Include the computed citation.
-    model_config = ConfigDict(json_schema_mode_override="serialization")
-
     reference: str = Field(description="Citation a person can read, for example 'Genesis 22:2' or 'Berakhot 2a'.")
     id: str | None = Field(None, description="Graph id of the passage. Pass it to other tools as a reference.")
     text_title: str | None = None
@@ -49,12 +46,6 @@ class Passage(BaseModel):
     relevance: float | None = Field(None, description="Search similarity from 0 to 1. Absent for exact lookups.")
     truncated: bool = Field(False, description="True when the text was cut to fit the length cap.")
     lines: list[LineCitation] | None = Field(None, description="For a combined excerpt, each line's link and zero-based character offsets in the returned text.")
-
-    @computed_field
-    @property
-    def citation(self) -> str | None:
-        """Markdown link to the start of this excerpt. Use the matching line for later text."""
-        return f"[{self.reference}]({self.link})" if self.link else None
 
 
 class SearchPassagesResult(BaseModel):
@@ -79,6 +70,7 @@ class PassageResult(BaseModel):
     continue_from: str | None = Field(None, description="Reference to request next when the passage was cut.")
     message: str | None = None
     suggestions: list[str] = []
+    citation: str | None = Field(None, description="Markdown link to the start of the passage. Use individual segment links for quotes.")
 
 
 class CommentariesResult(BaseModel):

@@ -46,7 +46,7 @@
     },
     {
       "name": "get_passage",
-      "description": "Use this when the user asks for a verse, range, chapter or Talmud page. Get the text and selected commentaries or a Talmud argument map in one call. Each segment has its own citation. The map can omit arguments, so check the page text too.",
+      "description": "Use this when the user asks for a verse, range, chapter or Talmud page. Get the text and selected commentaries or a Talmud argument map in one call. Each segment has its own reference and link. The map can omit arguments, so check the page text too.",
       "inputSchema": {
         "properties": {
           "reference": {

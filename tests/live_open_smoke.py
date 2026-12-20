@@ -31,7 +31,7 @@ CHECKS = [
      lambda d: d["found"] and "If I am not for myself" in d["segments"][0]["english"], "Pirkei Avot 1:14 resolves"),
     ("get_passage", {"reference": "brachos 2a", "include_discussion": True},
      lambda d: d["found"] and d["reference"] == "Berakhot 2a" and d["discussion"]["found"]
-     and "/p/bavli-berakhot_3_2?" in d["segments"][1]["citation"],
+     and "/p/bavli-berakhot_3_2?" in d["segments"][1]["link"],
      "a Talmud page resolves from an Ashkenazi spelling"),
     ("get_passage", {"reference": "Psalm 23"},
      lambda d: d["found"] and len(d["segments"]) == 6, "a whole chapter resolves"),

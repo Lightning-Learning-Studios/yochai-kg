@@ -49,6 +49,7 @@ def test_initialize(client):
                                         "clientInfo": {"name": "pytest", "version": "0"}}).json()["result"]
     assert result["serverInfo"]["name"] == "yochai-jewish-texts"
     assert "not a rabbinic authority" in result["instructions"]
+    assert "Tanakh, Mishnah, Talmud" in result["instructions"]
     assert "matching segment" in result["instructions"]
     assert "verified attribution" in result["instructions"]
 
@@ -197,6 +198,7 @@ def test_get_passage_range_and_talmud_page(client, graph):
 
 def test_missing_passage_explains_itself(client, graph):
     data = call(client, "get_passage", {"reference": "Genesis 99:1"})["structuredContent"]
+    assert "citation" not in data
     assert data["found"] is False and data["message"] == "No passage found for 'Genesis 99:1'. Genesis has 50 chapters."
     unknown = call(client, "get_passage", {"reference": "Book of Mormon 1:1"})["structuredContent"]
     assert unknown["found"] is False and "Genesis 22:2" in unknown["message"]
@@ -298,9 +300,11 @@ def test_openai_domain_challenge(client, monkeypatch):
 
 def test_passage_schema_exposes_citation(tools):
     for tool in tools:
+        if tool["name"] == "get_passage":
+            assert "citation" in tool["outputSchema"]["properties"]
         definitions = tool["outputSchema"].get("$defs", {})
         if "Passage" in definitions:
-            assert "citation" in definitions["Passage"]["properties"]
+            assert "citation" not in definitions["Passage"]["properties"]
 
 
 def test_exact_line_citations_and_cache(client, graph):
@@ -311,7 +315,8 @@ def test_exact_line_citations_and_cache(client, graph):
         assert segment["english"].startswith(english)
         assert segment["reference"] == ref
         assert segment["link"].startswith(f"{config.APP_URL}/p/bavli-berakhot_3_{line}?")
-        assert segment["citation"] == f"[{ref}]({segment['link']})"
+        assert "citation" not in segment
+        assert result["citation"] == f"[{ref}]({segment['link']})"
 
 
 def test_verse_and_selected_commentators_share_one_read(client, graph, monkeypatch):
@@ -331,10 +336,26 @@ def test_verse_and_selected_commentators_share_one_read(client, graph, monkeypat
     result = call(client, "get_passage", args)["structuredContent"]
     assert len(queries) == 2
     assert "Radak" in result["commentary"]["message"]
+    assert "Available: Rashi on Genesis" in result["commentary"]["message"]
     assert [p["id"] for p in result["commentary"]["commentaries"]] == [
         "rashi-on-genesis_22_2_1", "ramban-on-genesis_22_2_1"]
     plain = call(client, "get_passage", {"reference": args["reference"]})["structuredContent"]
     assert not plain.get("commentary") and len(queries) == 2
+
+
+def test_missing_commentator_lists_alternatives(client, graph, monkeypatch):
+    read = T._read
+
+    async def notes(query, params):
+        if "CONNECTS_TO" in query:
+            return [{"canonical_id": "rashi-on-genesis_22_2_1", "text_slug": "rashi-on-genesis",
+                     "english_text": "A note"}]
+        return await read(query, params)
+
+    monkeypatch.setattr(T, "_read", notes)
+    result = call(client, "get_commentaries", {"reference": "Genesis 22:2", "commentator": "Ramban"})
+    data = result["structuredContent"]
+    assert not data["found"] and "Available: Rashi on Genesis" in data["message"]
 
 
 def test_page_and_map_share_lines(client, graph, monkeypatch):

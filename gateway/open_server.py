@@ -45,11 +45,13 @@ ICON = Path(__file__).resolve().parent.parent / "plugin" / ".claude-plugin" / "i
 mcp = FastMCP(
     "yochai-jewish-texts",
     instructions=(
-        "Use these public Yochai tools for Jewish texts and the Jewish calendar. Verify sources before answering. "
+        "Yochai covers over 1,000 Jewish texts in Hebrew and English, including Tanakh, Mishnah, Talmud, "
+        "Midrash, law codes, philosophy, Kabbalah, Hasidut and commentaries. Use it for the Jewish calendar too. "
+        "Verify sources before answering. "
         "Answer directly in natural English. Ask only if missing information changes the answer. "
         "Use get_passage with commentators or include_discussion for a combined reading. "
         "For courses use get_concept_sources with include_context. Reuse returned text and links. "
-        "Quote only visible words. Cite each quote with the matching segment citation or line link and name the "
+        "Quote only visible words. Cite each quote with the matching segment or line link and name the "
         "translation. A page link opens the first line. Check multi-line excerpts against the exact lines. "
         "Label paraphrases and your own translations. Distinguish a related teaching from a verified attribution. "
         "If a search misses, say what you could not verify. Do not invent references or show failed translations. "
@@ -119,7 +121,7 @@ async def get_passage(
     include_discussion: Annotated[bool, Field(description="Include the argument map for the returned Talmud lines.")] = False,
 ) -> M.StudyPassageResult:
     """Use this when the user asks for a verse, range, chapter or Talmud page. Get the text and selected
-    commentaries or a Talmud argument map in one call. Each segment has its own citation. The map can omit
+    commentaries or a Talmud argument map in one call. Each segment has its own reference and link. The map can omit
     arguments, so check the page text too."""
     return await T.study_passage(reference, commentators, include_discussion)
 
