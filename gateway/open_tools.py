@@ -27,6 +27,7 @@ log = logging.getLogger("yochai.open")
 # --- caps ----------------------------------------------------------------------
 SEGMENT_CHARS = 2400       # per language, per verse or line
 RESPONSE_CHARS = 14000     # passage text in one response, both languages together
+COMBINED_BYTES = 24 * 1024  # formatted UTF-8 JSON, including citations and metadata
 SEARCH_DEFAULT, SEARCH_MAX = 6, 12
 LIST_DEFAULT, LIST_MAX = 8, 20
 QUERY_CHARS = 500
@@ -717,6 +718,50 @@ async def get_passage(reference: str) -> M.PassageResult:
     return await _cached(f"passage|{ref.canonical_id or label}|{ref.kind}", run)
 
 
+def _combined_size(result: M.StudyPassageResult) -> int:
+    return len(result.model_dump_json(indent=2, exclude_none=False).encode("utf-8"))
+
+
+def _cap_combined(result: M.StudyPassageResult) -> M.StudyPassageResult:
+    """Keep complete lines and notes. Never shorten the cached standalone results."""
+    if _combined_size(result) <= COMBINED_BYTES:
+        return result
+
+    result = result.model_copy(deep=True)
+    result.truncated = True
+    result.message = ("Combined result shortened. Request a smaller range or use get_commentaries "
+                      "or get_talmud_discussion separately for more detail.")
+    # Keep the passage first. Drop trailing notes and map steps before dropping
+    # either supplement entirely. Both lists have small server-side limits.
+    while _combined_size(result) > COMBINED_BYTES:
+        notes, discussion = result.commentary, result.discussion
+        if notes and len(notes.commentaries) > 1:
+            notes.commentaries.pop()
+            notes.count = len(notes.commentaries)
+        elif discussion and discussion.discussions:
+            last = discussion.discussions[-1]
+            if last.moves:
+                last.moves.pop()
+                # A conclusion without the supporting moves can mislead readers.
+                last.conclusion = last.conclusion_status = None
+            else:
+                discussion.discussions.pop()
+                discussion.count = len(discussion.discussions)
+                if not discussion.count:
+                    result.discussion = None
+        elif notes:
+            result.commentary = None
+        elif discussion:
+            result.discussion = None
+        elif len(result.segments) > 1:
+            result.continue_from = result.segments.pop().id
+        else:
+            # Even one line can exceed the byte limit after JSON escaping.
+            return M.StudyPassageResult(found=False, reference=result.reference, truncated=True,
+                                        link=result.link, message="Request this passage without extra context.")
+    return result
+
+
 async def study_passage(reference: str, commentators: list[str] | None = None,
                         include_discussion: bool = False) -> M.StudyPassageResult:
     base = await get_passage(reference)
@@ -729,10 +774,10 @@ async def study_passage(reference: str, commentators: list[str] | None = None,
     if not ids:
         return result
     if commentators:
-        result.commentary = await _commentaries(base.reference, catalog, ids[:12], commentators, LIST_MAX)
+        result.commentary = await _commentaries(base.reference, catalog, ids[:12], commentators, LIST_DEFAULT)
     if include_discussion:
         result.discussion = await _discussion(base.reference, ids, catalog.is_daf_text(ids[0].split("_")[0]))
-    return result
+    return _cap_combined(result)
 
 
 async def _base_ids(reference: str, cap: int = 12) -> tuple[ParsedRef, Catalog, list[str]]:

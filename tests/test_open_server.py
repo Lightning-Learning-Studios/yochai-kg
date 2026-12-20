@@ -373,3 +373,69 @@ def test_course_context_is_optional(client, graph, monkeypatch):
     assert result["concept"]["name"] == result["learning_path"]["name"] == "Repentance"
     assert result["contrasts"]["related"][0]["concept_id"] == "cluster_2"
     assert not call(client, "get_concept_sources", {"concept_id": "cluster_1"})["structuredContent"].get("concept")
+
+
+def test_combined_commentary_budget_and_cache(client, graph, monkeypatch):
+    read = T._read
+
+    async def notes(query, params):
+        if "CONNECTS_TO" in query:
+            return [{"canonical_id": f"rashi-on-genesis_22_2_{i}", "text_slug": "rashi-on-genesis",
+                     "hebrew_text": "א" * 1700} for i in range(1, 13)]
+        return await read(query, params)
+
+    monkeypatch.setattr(T, "_read", notes)
+    result = call(client, "get_passage", {"reference": "Genesis 22:2", "commentators": ["Rashi"]})
+    data = result["structuredContent"]
+    assert len(result["content"][0]["text"].encode()) <= 24 * 1024
+    assert data["truncated"] and "get_commentaries" in data["message"]
+    notes_out = data["commentary"]
+    assert 0 < notes_out["count"] == len(notes_out["commentaries"]) < 8
+    assert notes_out["commentaries"][0]["hebrew"] == "א" * 1700
+    full = call(client, "get_commentaries", {"reference": "Genesis 22:2", "commentator": "Rashi"})
+    assert full["structuredContent"]["count"] == 8
+
+
+def test_combined_map_budget_and_cache(client, graph, monkeypatch):
+    read = T._read
+
+    async def discussion(query, params):
+        if "LOCATED_IN" in query:
+            return [{"id": "sugya_1", "reference": "Berakhot 2a", "kind": None, "driving_question": "When?",
+                     "conclusion": "Final answer", "conclusion_status": None, "at": params["ids"][0]}]
+        if "PART_OF" in query:
+            return [{"sid": "sugya_1", "step": i, "move": "question", "speaker": None, "layer": None,
+                     "marker": None, "marker_translation": None, "summary": "Why? " * 300} for i in range(30)]
+        return await read(query, params)
+
+    monkeypatch.setattr(T, "_read", discussion)
+    result = call(client, "get_passage", {"reference": "Berakhot 2a", "include_discussion": True})
+    assert len(result["content"][0]["text"].encode()) <= 24 * 1024
+    data = result["structuredContent"]
+    assert data["truncated"] and len(data["segments"]) == 2
+    partial = data["discussion"]["discussions"][0]
+    assert 0 < len(partial["moves"]) < 30 and not partial.get("conclusion")
+    full = call(client, "get_talmud_discussion", {"reference": "Berakhot 2a"})
+    original = full["structuredContent"]["discussions"][0]
+    assert len(original["moves"]) == 30 and original["conclusion"] == "Final answer"
+
+
+def test_combined_budget_includes_base_lines_and_both_extras(client, graph, monkeypatch):
+    async def oversized(query, params):
+        if "CONNECTS_TO" in query:
+            return [{"canonical_id": "rashi-on-berakhot_3_1_1", "text_slug": "rashi-on-berakhot",
+                     "english_text": "A note"}]
+        if "LOCATED_IN" in query:
+            return []
+        return [{"canonical_id": f"bavli-berakhot_3_{i}", "text_slug": "bavli-berakhot",
+                 "hebrew_text": "א" * 2000} for i in range(1, 8)]
+
+    monkeypatch.setattr(T, "_read", oversized)
+    result = call(client, "get_passage", {"reference": "Berakhot 2a", "commentators": ["Rashi"],
+                                          "include_discussion": True})
+    assert len(result["content"][0]["text"].encode()) <= 24 * 1024
+    data = result["structuredContent"]
+    assert data["truncated"] and 0 < len(data["segments"]) < 7
+    assert data["continue_from"] == f"bavli-berakhot_3_{len(data['segments']) + 1}"
+    plain = call(client, "get_passage", {"reference": "Berakhot 2a"})["structuredContent"]
+    assert len(plain["segments"]) == 7 and not plain["truncated"]
