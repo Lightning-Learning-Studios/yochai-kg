@@ -224,3 +224,22 @@ def test_links_name_the_app_that_asked():
     finally:
         T.current_client.reset(token)
     assert "utm_content=other" in T.link_for("bereishit_1_1")
+
+
+def test_clipped_english_keeps_its_licence(monkeypatch):
+    monkeypatch.setattr(T.config, "LICENCE_CREDITS", True)
+    row = {"canonical_id": "example_1_1", "english_text": "The original translation. " * 12,
+           "en_attribution": "English by A", "en_license_url": "https://example.org/license"}
+    passage = T._tu_passage(row, Catalog([]), [80])
+    assert passage.truncated and len(passage.english) < 120
+    assert passage.translation_source == "English by A License text: https://example.org/license"
+    assert T._tu_passage(row, Catalog([]), [0]).translation_source is None
+
+
+def test_window_credits_only_visible_matching_translations(monkeypatch):
+    monkeypatch.setattr(T.config, "LICENCE_CREDITS", True)
+    units = [{"en": "First line.", "att": "A"}, {"en": "Second line. " * 20, "att": "B"},
+             {"en": "Third line.", "att": "C"}, {"en": "Second line. Older edition.", "att": "D"}]
+    original = " ".join(u["en"] for u in units[:3])
+    excerpt, _ = T._clip(original, [22])
+    assert T.licence_credits(excerpt, units, original=original) == ["A", "B"]

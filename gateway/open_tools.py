@@ -84,30 +84,33 @@ def _norm(text: str | None) -> str:
     return _CREDIT_WORD.sub(" ", (text or "").lower()).strip()
 
 
-def licence_credits(english: str | None, units: list[dict[str, Any]] | None) -> list[str]:
+def licence_credits(english: str | None, units: list[dict[str, Any]] | None, *,
+                    original: str | None = None) -> list[str]:
     """Credit lines for English that needs attribution (CC-BY and its family).
 
-    Each unit is {"att": credit line, "url": licence link, "en": the passage English}. A line counts
-    only when the shown English holds the start of that passage's English, so an older translation of
-    the same passage never carries another text's credit. Off with GATEWAY_LICENCE_CREDITS=false."""
+    Each unit is {"att": credit line, "url": licence link, "en": the passage English}. Match against the
+    text before clipping to distinguish translations. Include a credit only if the excerpt reaches
+    the start of that passage. Off with GATEWAY_LICENCE_CREDITS=false."""
     if not config.LICENCE_CREDITS or not english:
         return []
     shown, out = _norm(english), []
+    full = _norm(original) if original is not None else shown
     for u in units or []:
         att = (u.get("att") or "").strip()
         head = _norm(u.get("en"))[:120]
-        if att and head and head in shown:
+        if att and head and 0 <= full.find(head) < len(shown):
             line = f"{att} License text: {u['url']}" if u.get("url") else att
             if line not in out:
                 out.append(line)
     return out
 
 
-def credit(en_source: str | None, english: str | None, units: list[dict[str, Any]] | None = None) -> str | None:
+def credit(en_source: str | None, english: str | None, units: list[dict[str, Any]] | None = None,
+           *, original: str | None = None) -> str | None:
     """Plain statement of where the English came from, with any licence credit the English requires."""
     if not english:
         return None
-    lines = licence_credits(english, units)
+    lines = licence_credits(english, units, original=original)
     if lines:
         return " ".join(lines)
     s = (en_source or "").lower()
@@ -199,7 +202,8 @@ def set_catalog_for_tests(catalog: Catalog | None) -> None:
 def _su_passage(row: dict[str, Any], budget: list[int]) -> M.Passage:
     """Shape a search hit (a SemanticUnit row) into a Passage."""
     hebrew, cut_h = _clip(row.get("hebrew_text"), budget)
-    english, cut_e = _clip(clean_english(row.get("english_text")), budget)
+    original = clean_english(row.get("english_text"))
+    english, cut_e = _clip(original, budget)
     sim = row.get("similarity")
     return M.Passage(
         reference=_reference(row) or row.get("text_slug") or "",
@@ -207,7 +211,7 @@ def _su_passage(row: dict[str, Any], budget: list[int]) -> M.Passage:
         text_title=row.get("text_title"), author=row.get("text_author") or None,
         category=row.get("genre") or None, era=row.get("era") or None,
         hebrew=hebrew, english=english,
-        translation_source=credit(row.get("en_source"), english, row.get("credits")),
+        translation_source=credit(row.get("en_source"), english, row.get("credits"), original=original),
         link=link_for(row.get("first_anchor_id")),
         relevance=round(sim, 3) if isinstance(sim, (int, float)) else None,
         truncated=cut_h or cut_e,
@@ -219,13 +223,14 @@ def _tu_passage(row: dict[str, Any], catalog: Catalog, budget: list[int]) -> M.P
     cid = row["canonical_id"]
     info = catalog.by_slug.get(row.get("text_slug") or cid.split("_", 1)[0])
     hebrew, cut_h = _clip(row.get("hebrew_text"), budget)
-    english, cut_e = _clip(clean_english(row.get("english_text")), budget)
+    original = clean_english(row.get("english_text"))
+    english, cut_e = _clip(original, budget)
     return M.Passage(
         reference=label_for_id(cid, catalog), id=cid,
         text_title=info.title if info else None, author=(info.author or None) if info else None,
         category=info.genre if info else None, era=(info.era or None) if info else None,
         hebrew=hebrew, english=english,
-        translation_source=credit(row.get("en_source"), english, _tu_credit_units(row)),
+        translation_source=credit(row.get("en_source"), english, _tu_credit_units(row), original=original),
         link=link_for(cid), truncated=cut_h or cut_e,
     )
 
@@ -645,12 +650,14 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
                 fallback, sim = r, sims.get(ident)
             if window:
                 hebrew, cut_h = _clip(" ".join(u["he"] for u in window if u.get("he")), budget)
-                english, cut_e = _clip(clean_english(" ".join(u["en"] for u in window if u.get("en"))), budget)
+                original = clean_english(" ".join(u["en"] for u in window if u.get("en")))
+                english, cut_e = _clip(original, budget)
                 anchor, reference, source = window[0]["id"], _window_label(window, catalog), window[0].get("src")
                 quoted.update(u["id"] for u in window)
             else:
                 hebrew, cut_h = _clip(fallback["hebrew_text"], budget)
-                english, cut_e = _clip(clean_english(fallback["english_text"]), budget)
+                original = clean_english(fallback["english_text"])
+                english, cut_e = _clip(original, budget)
                 anchor, reference, source = fallback["first_anchor_id"], _reference(fallback) or title_, None
             fingerprint = (english or hebrew or "")[:160]
             if not fingerprint or fingerprint in prints:      # the same words printed in two editions
@@ -659,7 +666,7 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
             passages.append(M.Passage(
                 reference=reference, id=anchor, text_title=title_, author=author or None, category=category or None,
                 era=era or None, hebrew=hebrew, english=english,
-                translation_source=credit(source, english, window),
+                translation_source=credit(source, english, window, original=original),
                 link=link_for(anchor), relevance=round(sim, 3) if isinstance(sim, (int, float)) else None,
                 truncated=cut_h or cut_e))
             if budget[0] <= 0:
