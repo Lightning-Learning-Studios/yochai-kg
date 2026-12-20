@@ -27,6 +27,7 @@ log = logging.getLogger("yochai.open")
 # --- caps ----------------------------------------------------------------------
 SEGMENT_CHARS = 2400       # per language, per verse or line
 RESPONSE_CHARS = 14000     # passage text in one response, both languages together
+COMBINED_BYTES = 24 * 1024  # formatted UTF-8 JSON, including citations and metadata
 SEARCH_DEFAULT, SEARCH_MAX = 6, 12
 LIST_DEFAULT, LIST_MAX = 8, 20
 QUERY_CHARS = 500
@@ -192,7 +193,7 @@ def _tu_passage(row: dict[str, Any], catalog: Catalog, budget: list[int]) -> M.P
     hebrew, cut_h = _clip(row.get("hebrew_text"), budget)
     english, cut_e = _clip(clean_english(row.get("english_text")), budget)
     return M.Passage(
-        reference=label_for_id(cid, catalog), id=cid,
+        reference=_pretty_id(cid, catalog), id=cid,
         text_title=info.title if info else None, author=(info.author or None) if info else None,
         category=info.genre if info else None, era=(info.era or None) if info else None,
         hebrew=hebrew, english=english, translation_source=credit(row.get("en_source"), english),
@@ -250,7 +251,7 @@ def _ref_label(ref: ParsedRef, catalog: Catalog) -> str:
     info = catalog.by_slug.get(ref.slug or "")
     title = info.title if info else (ref.slug or ref.raw)
     if ref.kind == "id":
-        return label_for_id(ref.canonical_id or "", catalog)
+        return _pretty_id(ref.canonical_id or "", catalog)
     if ref.kind == "daf":
         first = daf_label(ref.chapter or 1)
         if ref.chapter_end and ref.chapter_end != ref.chapter:
@@ -420,12 +421,37 @@ def _pretty_id(cid: str, catalog: Catalog) -> str:
     return f"{title}, {' '.join(words)}{tail}"
 
 
+def _line_citations(window: list[dict[str, Any]], catalog: Catalog,
+                    hebrew: str | None, english: str | None) -> list[M.LineCitation] | None:
+    """Locate each visible line in the joined excerpt, including one-language rows."""
+    if len(window) < 2:
+        return None
+    offsets = {"he": 0, "en": 0}
+    visible = {"he": len((hebrew or "").removesuffix(" […]")), "en": len((english or "").removesuffix(" […]"))}
+    lines = []
+    for unit in window:
+        starts = {}
+        for lang, offset in offsets.items():
+            value = unit.get(lang)
+            if value:
+                if offset < visible[lang]:
+                    starts[lang] = offset
+                offsets[lang] = offset + len(value) + 1
+        link = link_for(unit["id"])
+        if starts and link:
+            lines.append(M.LineCitation(
+                reference=_pretty_id(unit["id"], catalog), link=link,
+                hebrew_start=starts.get("he"), english_start=starts.get("en"),
+                translation_source=credit(unit.get("src"), unit["en"]) if "en" in starts else None))
+    return lines or None
+
+
 def _window_label(window: list[dict[str, Any]], catalog: Catalog) -> str:
     first, last = window[0]["id"], window[-1]["id"]
     label = _pretty_id(first, catalog)
     a, b = first.split("_"), last.split("_")
     plain = all(p.isdigit() for p in a[1:]) and all(p.isdigit() for p in b[1:])
-    if plain and len(a) == 3 and len(b) == 3 and a[:2] == b[:2] and a[2] != b[2] and not catalog.is_daf_text(a[0]):
+    if plain and len(a) == 3 and len(b) == 3 and a[:2] == b[:2] and a[2] != b[2]:
         label += f"-{b[2]}"
     return label
 
@@ -587,7 +613,7 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
                 if ident in quoted:
                     continue
                 info = catalog.by_slug.get(r["slug"] or "")
-                window = [r]
+                window = [dict(r, en=clean_english(r.get("en")))]
                 title_, author, category, era = (info.title, info.author, info.genre, info.era) if info else (None,) * 4
                 fallback = None
             else:
@@ -605,7 +631,7 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
                 fallback, sim = r, sims.get(ident)
             if window:
                 hebrew, cut_h = _clip(" ".join(u["he"] for u in window if u.get("he")), budget)
-                english, cut_e = _clip(clean_english(" ".join(u["en"] for u in window if u.get("en"))), budget)
+                english, cut_e = _clip(" ".join(u["en"] for u in window if u.get("en")), budget)
                 anchor, reference, source = window[0]["id"], _window_label(window, catalog), window[0].get("src")
                 quoted.update(u["id"] for u in window)
             else:
@@ -619,6 +645,7 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
             passages.append(M.Passage(
                 reference=reference, id=anchor, text_title=title_, author=author or None, category=category or None,
                 era=era or None, hebrew=hebrew, english=english, translation_source=credit(source, english),
+                lines=_line_citations(window, catalog, hebrew, english),
                 link=link_for(anchor), relevance=round(sim, 3) if isinstance(sim, (int, float)) else None,
                 truncated=cut_h or cut_e))
             if budget[0] <= 0:
@@ -684,11 +711,73 @@ async def get_passage(reference: str) -> M.PassageResult:
                 seg.translation_source = None
         return M.PassageResult(
             found=True, **base, translation_source=source, segments=segments, link=link, truncated=cut,
-            continue_from=continue_from,
+            citation=f"[{label}]({link})" if link else None, continue_from=continue_from,
             message=("The passage is longer than one response allows. Ask for the reference in "
                      "'continue_from' to read on, or open the link.") if continue_from else None)
 
-    return await _cached(f"passage|{label}|{ref.kind}", run)
+    return await _cached(f"passage|{ref.canonical_id or label}|{ref.kind}", run)
+
+
+def _combined_size(result: M.StudyPassageResult) -> int:
+    return len(result.model_dump_json(indent=2, exclude_none=False).encode("utf-8"))
+
+
+def _cap_combined(result: M.StudyPassageResult) -> M.StudyPassageResult:
+    """Keep complete lines and notes. Never shorten the cached standalone results."""
+    if _combined_size(result) <= COMBINED_BYTES:
+        return result
+
+    result = result.model_copy(deep=True)
+    result.truncated = True
+    result.message = ("Combined result shortened. Request a smaller range or use get_commentaries "
+                      "or get_talmud_discussion separately for more detail.")
+    # Keep the passage first. Drop trailing notes and map steps before dropping
+    # either supplement entirely. Both lists have small server-side limits.
+    while _combined_size(result) > COMBINED_BYTES:
+        notes, discussion = result.commentary, result.discussion
+        if notes and len(notes.commentaries) > 1:
+            notes.commentaries.pop()
+            notes.count = len(notes.commentaries)
+        elif discussion and discussion.discussions:
+            last = discussion.discussions[-1]
+            if last.moves:
+                last.moves.pop()
+                # A conclusion without the supporting moves can mislead readers.
+                last.conclusion = last.conclusion_status = None
+            else:
+                discussion.discussions.pop()
+                discussion.count = len(discussion.discussions)
+                if not discussion.count:
+                    result.discussion = None
+        elif notes:
+            result.commentary = None
+        elif discussion:
+            result.discussion = None
+        elif len(result.segments) > 1:
+            result.continue_from = result.segments.pop().id
+        else:
+            # Even one line can exceed the byte limit after JSON escaping.
+            return M.StudyPassageResult(found=False, reference=result.reference, truncated=True,
+                                        link=result.link, message="Request this passage without extra context.")
+    return result
+
+
+async def study_passage(reference: str, commentators: list[str] | None = None,
+                        include_discussion: bool = False) -> M.StudyPassageResult:
+    base = await get_passage(reference)
+    result = M.StudyPassageResult(**vars(base))
+    if not base.found or not (commentators or include_discussion):
+        return result
+    catalog = await get_catalog()
+    ids = [p.id for p in base.segments if p.id]
+    # Use only the lines the reader received. Do not fetch the base passage again.
+    if not ids:
+        return result
+    if commentators:
+        result.commentary = await _commentaries(base.reference, catalog, ids[:12], commentators, LIST_DEFAULT)
+    if include_discussion:
+        result.discussion = await _discussion(base.reference, ids, catalog.is_daf_text(ids[0].split("_")[0]))
+    return _cap_combined(result)
 
 
 async def _base_ids(reference: str, cap: int = 12) -> tuple[ParsedRef, Catalog, list[str]]:
@@ -717,7 +806,12 @@ async def get_commentaries(reference: str, commentator: str | None = None, limit
         message, suggestions = _unresolved(ref, catalog)
         return M.CommentariesResult(found=False, reference=reference, message=message, suggestions=suggestions)
     label = _ref_label(ref, catalog)
-    want = re.sub(r"[^a-z]+", "-", (commentator or "").lower()).strip("-")
+    return await _commentaries(label, catalog, ids, [commentator] if commentator else [], n)
+
+
+async def _commentaries(label: str, catalog: Catalog, ids: list[str], names_requested: list[str],
+                        n: int) -> M.CommentariesResult:
+    wanted = [(name, re.sub(r"[^a-z]+", "-", name.lower()).strip("-")) for name in names_requested]
 
     async def run() -> M.CommentariesResult:
         rows = await _read(f"""
@@ -741,13 +835,19 @@ async def get_commentaries(reference: str, commentator: str | None = None, limit
 
         ordered = sorted(by_slug, key=rank)
         names = [catalog.by_slug[s].title if s in catalog.by_slug else s for s in ordered]
-        if want:
-            ordered = [s for s in ordered if want in s or want in re.sub(r"[^a-z]+", "-", (catalog.by_slug[s].title if s in catalog.by_slug else s).lower())]
-            if not ordered:
-                return M.CommentariesResult(
-                    found=False, reference=label, commentators=names,
-                    message=(f"No commentary by '{commentator}' on {label} is in the library."
-                             + (f" Available: {', '.join(names[:12])}." if names else "")))
+        missing = []
+        if wanted:
+            selected = set()
+            labels = {slug: re.sub(r"[^a-z]+", "-", title.lower()) for slug, title in zip(ordered, names)}
+            for name, key in wanted:
+                matches = [slug for slug in ordered if key and (key in slug or key in labels[slug])]
+                if not matches:
+                    missing.append(name)
+                selected.update(matches)
+            ordered = [slug for slug in ordered if slug in selected]
+        message = f"No commentary found on {label} by {', '.join(missing)}." if missing else None
+        if message and names:
+            message += f" Available: {', '.join(names[:12])}."
         picked: list[dict[str, Any]] = []
         depth = 0
         while len(picked) < n and any(len(by_slug[s]) > depth for s in ordered):   # one note per commentator, then a second
@@ -760,10 +860,10 @@ async def get_commentaries(reference: str, commentator: str | None = None, limit
         out = [p for p in out if p.hebrew or p.english]
         if not out:
             return M.CommentariesResult(found=False, reference=label, commentators=names,
-                                        message=f"No commentary on {label} is in the library yet.")
-        return M.CommentariesResult(found=True, reference=label, count=len(out), commentators=names, commentaries=out)
+                                        message=message or f"No commentary on {label} is in the library yet.")
+        return M.CommentariesResult(found=True, reference=label, count=len(out), commentators=names, commentaries=out, message=message)
 
-    return await _cached(f"comm|{label}|{want}|{n}", run)
+    return await _cached(f"comm|{label}|{ids!r}|{names_requested!r}|{n}", run)
 
 
 # --- 4. get_cross_references ------------------------------------------------------
@@ -823,7 +923,11 @@ async def get_talmud_discussion(reference: str) -> M.TalmudDiscussionResult:
     if not ids and not raw.lower().startswith("sugya_"):
         message, suggestions = _unresolved(ref, catalog)
         return M.TalmudDiscussionResult(found=False, reference=reference, message=message, suggestions=suggestions)
-    label = _ref_label(ref, catalog) if ids else raw
+    return await _discussion(_ref_label(ref, catalog) if ids else raw, ids,
+                             bool(ref.slug) and catalog.is_daf_text(ref.slug or ""))
+
+
+async def _discussion(label: str, ids: list[str], talmud: bool) -> M.TalmudDiscussionResult:
 
     async def run() -> M.TalmudDiscussionResult:
         if ids:
@@ -841,9 +945,8 @@ async def get_talmud_discussion(reference: str) -> M.TalmudDiscussionResult:
                 RETURN s.sugya_id AS id, s.canonical_reference AS reference, s.sugya_type AS kind,
                        s.driving_question AS driving_question, s.maskana AS conclusion,
                        s.conclusion_status AS conclusion_status, min(tu.canonical_id) AS at LIMIT 1
-                """, {"id": raw})
+                """, {"id": label})
         if not sugyot:
-            talmud = bool(ref.slug) and catalog.is_daf_text(ref.slug or "")
             return M.TalmudDiscussionResult(
                 found=False, reference=label,
                 message=(f"No mapped discussion starts on {label}. Try the page before it, or read the page with get_passage."
@@ -866,7 +969,7 @@ async def get_talmud_discussion(reference: str) -> M.TalmudDiscussionResult:
                 link=link_for(s.get("at"))))
         return M.TalmudDiscussionResult(found=True, reference=label, count=len(out), discussions=out)
 
-    return await _cached(f"sugya|{label}", run)
+    return await _cached(f"sugya|{label}|{ids!r}", run)
 
 
 # --- 6 to 10. concepts ------------------------------------------------------------
@@ -1038,6 +1141,17 @@ async def get_concept_sources(concept_id: str, limit: int | None = None) -> M.Co
                                       message=None if out else "No source passages are linked to this concept yet.")
 
     return await _cached(f"csrc|{cid}|{n}", run)
+
+
+async def course_sources(concept_id: str, limit: int | None = None,
+                         include_context: bool = False) -> M.CourseSourcesResult:
+    base = await get_concept_sources(concept_id, limit)
+    result = M.CourseSourcesResult(**vars(base))
+    if include_context and base.found:
+        result.concept, result.learning_path, result.contrasts = await asyncio.gather(
+            get_concept(concept_id), get_learning_path(concept_id),
+            get_related_concepts(concept_id, "CONTRADICTS", 4))
+    return result
 
 
 # --- 11. browse_themes ------------------------------------------------------------

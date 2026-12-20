@@ -24,6 +24,14 @@ class BaseModel(_PydanticModel):
         return super().model_dump_json(**kwargs)
 
 
+class LineCitation(BaseModel):
+    reference: str
+    link: str
+    english_start: int | None = None
+    hebrew_start: int | None = None
+    translation_source: str | None = None
+
+
 class Passage(BaseModel):
     reference: str = Field(description="Citation a person can read, for example 'Genesis 22:2' or 'Berakhot 2a'.")
     id: str | None = Field(None, description="Graph id of the passage. Pass it to other tools as a reference.")
@@ -37,6 +45,7 @@ class Passage(BaseModel):
     link: str | None = Field(None, description="Opens this passage in the Yochai reader. Cite the passage with this link.")
     relevance: float | None = Field(None, description="Search similarity from 0 to 1. Absent for exact lookups.")
     truncated: bool = Field(False, description="True when the text was cut to fit the length cap.")
+    lines: list[LineCitation] | None = Field(None, description="For a combined excerpt, each line's link and zero-based character offsets in the returned text.")
 
 
 class SearchPassagesResult(BaseModel):
@@ -56,11 +65,12 @@ class PassageResult(BaseModel):
     category: str | None = None
     translation_source: str | None = Field(None, description="Where the English came from. Show it with the quote.")
     segments: list[Passage] = Field(default_factory=list, description="The verses or lines, in order.")
-    link: str | None = None
+    link: str | None = Field(None, description="Opens the first line. Cite each quoted segment with its own link.")
     truncated: bool = False
     continue_from: str | None = Field(None, description="Reference to request next when the passage was cut.")
     message: str | None = None
     suggestions: list[str] = []
+    citation: str | None = Field(None, description="Markdown link to the start of the passage. Use individual segment links for quotes.")
 
 
 class CommentariesResult(BaseModel):
@@ -181,6 +191,17 @@ class ConceptSourcesResult(BaseModel):
     count: int = 0
     passages: list[Passage] = []
     message: str | None = None
+
+
+class StudyPassageResult(PassageResult):
+    commentary: CommentariesResult | None = None
+    discussion: TalmudDiscussionResult | None = None
+
+
+class CourseSourcesResult(ConceptSourcesResult):
+    concept: ConceptResult | None = None
+    learning_path: LearningPathResult | None = None
+    contrasts: RelatedConceptsResult | None = None
 
 
 class Theme(BaseModel):

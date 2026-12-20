@@ -46,13 +46,38 @@
     },
     {
       "name": "get_passage",
-      "description": "Use this when the user names a specific verse, chapter, Mishnah or Talmud page and wants to read or check it. Returns the exact text in Hebrew and English with a link. Accepts a single verse, a range such as 'Genesis 22:1-19', a whole chapter, or a Talmud page. When you cite the passage, use the link in the result and name its translation. Do not write a link from memory.",
+      "description": "Use this when the user asks for a verse, range, chapter or Talmud page. Get the text and selected commentaries or a Talmud argument map in one call. Each segment has its own reference and link. The map can omit arguments, so check the page text too.",
       "inputSchema": {
         "properties": {
           "reference": {
             "description": "A passage reference such as 'Genesis 22:2', 'Psalms 23', 'Berakhot 2a', 'Pirkei Avot 1:14' or 'Rashi on Genesis 22:2'. An id returned by another tool also works.",
             "title": "Reference",
             "type": "string"
+          },
+          "commentators": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional. Up to four names, such as Rashi and Ramban. Covers the first 12 lines.",
+            "title": "Commentators"
+          },
+          "include_discussion": {
+            "default": false,
+            "description": "Include the argument map for the returned Talmud lines.",
+            "title": "Include Discussion",
+            "type": "boolean"
           }
         },
         "required": [
@@ -304,6 +329,12 @@
             "default": null,
             "description": "How many passages to return. Default 5, maximum 10.",
             "title": "Limit"
+          },
+          "include_context": {
+            "default": false,
+            "description": "Include the concept, learning order and contrasting ideas for a course.",
+            "title": "Include Context",
+            "type": "boolean"
           }
         },
         "required": [

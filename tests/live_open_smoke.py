@@ -22,14 +22,16 @@ CHECKS = [
     ("get_jewish_calendar", {"date": "2026-11-20"},
      lambda d: d["torah_portion"]["name"] == "Vayetzei" and d["daf_yomi"]["label"] == "Arakhin 3",
      "20 November 2026 is Vayetzei and Arakhin 3"),
-    ("get_passage", {"reference": "Genesis 22:2"},
+    ("get_passage", {"reference": "Genesis 22:2", "commentators": ["Rashi", "Ramban"]},
      lambda d: d["found"] and "Isaac" in d["segments"][0]["english"] and d["segments"][0]["hebrew"]
+     and {"rashi-on-genesis", "ramban-on-genesis"} <= {p["id"].split("_")[0] for p in d["commentary"]["commentaries"]}
      and "Sefaria" in d["translation_source"] and "/p/bereishit_22_2" in d["link"],
      "Genesis 22:2 comes back in Hebrew and English with credit and a link"),
     ("get_passage", {"reference": "Pirkei Avot 1:14"},
      lambda d: d["found"] and "If I am not for myself" in d["segments"][0]["english"], "Pirkei Avot 1:14 resolves"),
-    ("get_passage", {"reference": "brachos 2a"},
-     lambda d: d["found"] and d["reference"] == "Berakhot 2a" and len(d["segments"]) > 1,
+    ("get_passage", {"reference": "brachos 2a", "include_discussion": True},
+     lambda d: d["found"] and d["reference"] == "Berakhot 2a" and d["discussion"]["found"]
+     and "/p/bavli-berakhot_3_2?" in d["segments"][1]["link"],
      "a Talmud page resolves from an Ashkenazi spelling"),
     ("get_passage", {"reference": "Psalm 23"},
      lambda d: d["found"] and len(d["segments"]) == 6, "a whole chapter resolves"),
@@ -64,8 +66,9 @@ CHECKS = [
      lambda d: d["found"] and d["count"] >= 1, "related concepts come back"),
     ("get_learning_path", {"concept_id": "cluster_15434"},
      lambda d: d["found"] and (d["learn_first"] or d["leads_to"]), "a learning order comes back"),
-    ("get_concept_sources", {"concept_id": "cluster_15434", "limit": 2},
-     lambda d: d["found"] and d["count"] >= 1 and d["passages"][0]["link"], "a concept has source passages"),
+    ("get_concept_sources", {"concept_id": "cluster_15434", "limit": 2, "include_context": True},
+     lambda d: d["found"] and d["count"] >= 1 and d["passages"][0]["link"]
+     and d["learning_path"]["found"] and d["contrasts"]["found"], "a concept has readings and course context"),
     ("browse_themes", {}, lambda d: d["level"] == "top" and len(d["themes"]) == 11, "there are 11 great themes"),
     ("browse_themes", {"theme_id": "galaxy_05"},
      lambda d: d["level"] == "theme" and len(d["themes"]) > 3, "a theme opens into groups"),
