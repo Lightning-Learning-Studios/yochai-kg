@@ -114,14 +114,14 @@ A plugin bundle is the folder of skills that tells Claude how to use the tools w
 | --- | --- | --- | --- |
 | Plugin name | lowercase, hyphens, permanent | `yochai-jewish-texts` | 19 |
 | Display name | 100 | Yochai: Jewish Texts | 20 |
-| One-line description | 200 | Study Torah, Talmud and more with real sources: find a passage, prepare to teach, follow the weekly portion, or learn with a study partner. | 139 |
+| One-line description | 200 | Study Torah, Talmud and more. Find real passages in Hebrew and English, follow the weekly portion, prepare a class, or learn with a study partner. Free, no sign-in. | 164 |
 | Repository | public GitHub | https://github.com/Lightning-Learning-Studios/yochai-kg | |
 | Path in the repository | | `plugin/` | |
 | Licence | | Apache-2.0 | |
 | MCP server address | from `plugin/.mcp.json` | `https://mcp.yochai.wiki/mcp` | |
 | Privacy, terms, support, icon | | See Server details | |
 
-Long description: use the server description above, and add this paragraph at the end.
+Suggested copy for the README. Pair the server description above with this paragraph.
 
 ```text
 The plugin adds 9 skills: find a source, this week's portion and today's page, explain a passage, prepare to teach, practical law with sources, holiday preparation, study partner mode with six reading lenses, build a course, and a shelf of community skills that grows as the Yochai community adds to it.
