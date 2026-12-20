@@ -1,32 +1,32 @@
 # Claude directory submission: Yochai: Jewish Texts
 
-Status: draft, ready to paste after the items in "Before you submit" are done.
-
-Alex performs one step: he opens the form, pastes these fields and presses Submit. The form needs a paid Claude plan.
+Use this guide to prepare the Yochai plugin bundle for the Claude Directory. The form needs a paid Claude plan. The first workspace to submit this repository folder owns the listing.
 
 ## Before you submit
 
 | Item | State |
 | --- | --- |
-| The pull requests are merged, and the public repository holds the plugin | Open |
-| The production server answers at its final address | Open. The address goes in `https://mcp.yochai.wiki/mcp` below. |
-| The pages `/privacy`, `/terms` and `/support` are reviewed and live | Open. Legal text needs Alex's review. |
-| The support email address exists and someone reads it | To confirm |
+| The public repository holds the plugin on its default branch | Confirmed on December 20, 2026 |
+| The production server answers at its final address | 26 of 26 live checks passed on December 20, 2026. |
+| The pages `/privacy`, `/terms` and `/support` are reviewed and live | The pages respond. Confirm draft details before submission. |
+| The directory listing contact | hello@yochai.wiki |
 | The icon file is final | To confirm |
 | Each community author has agreed in writing | Not needed for this submission. A named author's skills stay off the shelf until that author agrees. |
 
 ## Click path
 
-1. Open https://claude.ai/directory/manage and sign in with the Lightning Studios account.
-2. Choose **Submit**, then **MCP connector**. Paste the fields from Part 1.
-3. Choose **Submit** again, then **Plugin bundle**. Paste the fields from Part 2. Use the same server address.
-4. Read the summary screen and press **Submit for review**.
+1. Open https://claude.ai/directory/manage in the workspace that should own the listing.
+2. Select **Submit new**, then **Plugin bundle**. Enter the repository and folder from the bundle table below.
+3. Select **Validate**. Confirm that the scan finds 9 skills and 1 server. Review the findings.
+4. Review the listing from the plugin manifest and README. Complete **Data handling** with the approved policy.
+5. Alex reviews the directory terms and the final summary. Wait for his explicit approval before selecting **Submit**.
+6. Record the review status in Asana. Ask Alex before selecting **Publish**.
 
-The connector and the plugin bundle are two entries in the same form. Submit the connector first, because the plugin bundle points at it.
+One **Plugin bundle** submission includes the MCP server declared in `plugin/.mcp.json`. Claude's validation screen shows the server as part of the bundle. A separate submission creates a standalone connector listing with its own dashboard. See [Anthropic's directory guidance](https://claude.com/docs/directory/publish#submit-your-plugin-and-your-mcp-server-as-a-connector) for that listing.
 
-## Part 1: MCP connector
+## Server details
 
-An MCP connector is the server that gives Claude its tools.
+Use these details to check the server in the bundle or to prepare a standalone connector listing if Alex asks for one.
 
 | Field | Limit | Value | Count |
 | --- | --- | --- | --- |
@@ -41,8 +41,8 @@ An MCP connector is the server that gives Claude its tools.
 | Documentation address | | https://github.com/Lightning-Learning-Studios/yochai-kg/blob/main/plugin/README.md | |
 | Privacy policy address | | `https://mcp.yochai.wiki/privacy` | |
 | Terms address | | `https://mcp.yochai.wiki/terms` | |
-| Support contact | | support@lightningstudios.ai (to confirm) | |
-| Icon | | `plugin/assets/icon.png` (to confirm) | |
+| Support contact | | hello@yochai.wiki | |
+| Icon | | `plugin/.claude-plugin/icon.png` | |
 
 ### Long description (limit 2,000 characters)
 
@@ -106,7 +106,7 @@ Every tool only reads. Every tool carries a title, `readOnlyHint: true` and `des
 - Texts are shown under Yochai's display licences, with the source of each translation credited in the result.
 ```
 
-## Part 2: Plugin bundle
+## Plugin bundle
 
 A plugin bundle is the folder of skills that tells Claude how to use the tools well.
 
@@ -116,12 +116,12 @@ A plugin bundle is the folder of skills that tells Claude how to use the tools w
 | Display name | 100 | Yochai: Jewish Texts | 20 |
 | One-line description | 200 | Study Torah, Talmud and more with real sources: find a passage, prepare to teach, follow the weekly portion, or learn with a study partner. | 139 |
 | Repository | public GitHub | https://github.com/Lightning-Learning-Studios/yochai-kg | |
-| Path in the repository | | `plugin/` (to confirm against the merged layout) | |
+| Path in the repository | | `plugin/` | |
 | Licence | | Apache-2.0 | |
-| MCP server address | same as Part 1 | `https://mcp.yochai.wiki/mcp` | |
-| Privacy, terms, support, icon | | Same as Part 1 | |
+| MCP server address | from `plugin/.mcp.json` | `https://mcp.yochai.wiki/mcp` | |
+| Privacy, terms, support, icon | | See Server details | |
 
-Long description: use the Part 1 text, and add this paragraph at the end.
+Long description: use the server description above, and add this paragraph at the end.
 
 ```text
 The plugin adds 9 skills: find a source, this week's portion and today's page, explain a passage, prepare to teach, practical law with sources, holiday preparation, study partner mode with six reading lenses, build a course, and a shelf of community skills that grows as the Yochai community adds to it.
@@ -141,8 +141,6 @@ Count with this paragraph: 1,399 characters.
 | Each file under 256 KiB | Checked by the automated tests |
 | `claude plugin validate --strict` | Passes in the automated tests |
 
-## The one step Alex performs
+## Track the listing
 
-Open https://claude.ai/directory/manage, paste Part 1 and Part 2, and press **Submit for review**.
-
-If the review stalls for more than 10 working days, write to mcp-review@anthropic.com for the connector or directory@anthropic.com for the listing.
+Claude scans new commits on the tracked branch. If auto-publish is off, Alex approves each publication. Check review and version status in [Claude Submissions](https://claude.ai/directory/manage).
