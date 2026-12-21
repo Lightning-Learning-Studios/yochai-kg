@@ -1,6 +1,6 @@
 # Claude directory submission: Yochai: Jewish Texts
 
-Use this guide to prepare the Yochai plugin bundle for the Claude Directory. The form needs a paid Claude plan. The first workspace to submit this repository folder owns the listing.
+Use this guide to prepare the Yochai plugin bundle and standalone connector for the Claude Directory. Use the Lightning Studios workspace and a paid Claude plan. The first workspace to submit this repository folder owns the bundle listing.
 
 ## Before you submit
 
@@ -8,12 +8,12 @@ Use this guide to prepare the Yochai plugin bundle for the Claude Directory. The
 | --- | --- |
 | The public repository holds the plugin on its default branch | Confirmed on December 20, 2026 |
 | The production server answers at its final address | 26 of 26 live checks passed on December 20, 2026. |
-| The pages `/privacy`, `/terms` and `/support` are reviewed and live | The pages respond. Confirm draft details before submission. |
+| The pages `/privacy`, `/terms` and `/support` are reviewed and live | The revised pages await merge and deployment. See [pull request 25](https://github.com/Lightning-Learning-Studios/yochai-kg/pull/25). |
 | The directory listing contact | hello@yochai.wiki |
 | The icon file is final | To confirm |
 | Each community author has agreed in writing | Not needed for this submission. A named author's skills stay off the shelf until that author agrees. |
 
-## Click path
+## Plugin bundle submission
 
 1. Open https://claude.ai/directory/manage in the workspace that should own the listing.
 2. Select **Submit new**, then **Plugin bundle**. Enter the repository and folder from the bundle table below.
@@ -22,11 +22,19 @@ Use this guide to prepare the Yochai plugin bundle for the Claude Directory. The
 5. Alex reviews the directory terms and the final summary. Wait for his explicit approval before selecting **Submit**.
 6. Record the review status in Asana. Ask Alex before selecting **Publish**.
 
-One **Plugin bundle** submission includes the MCP server declared in `plugin/.mcp.json`. Claude's validation screen shows the server as part of the bundle. A separate submission creates a standalone connector listing with its own dashboard. See [Anthropic's directory guidance](https://claude.com/docs/directory/publish#submit-your-plugin-and-your-mcp-server-as-a-connector) for that listing.
+One **Plugin bundle** submission includes the MCP server declared in `plugin/.mcp.json`. Claude's validation screen shows the server as part of the bundle. The approved launch scope also includes a standalone connector listing with its own dashboard.
+
+## Standalone connector submission
+
+1. In the same workspace, select **Submit new**, then **MCP connector**.
+2. Enter the server address from the table below. Check Claude's imported tools and confirm they are all read-only.
+3. Enter the listing, use cases, company, and contact details below. Select no authentication.
+4. Confirm the data handling answers against the live [plugin privacy policy](https://mcp.yochai.wiki/privacy). Use this guide and [Anthropic's connector checklist](https://claude.com/docs/connectors/building/submission).
+5. Alex reviews and completes the required acknowledgments. Show him the final summary and get his explicit approval before selecting **Submit**.
 
 ## Server details
 
-Use these details to check the server in the bundle or to prepare a standalone connector listing if Alex asks for one.
+Use these details for the standalone connector listing and to check the server in the bundle.
 
 | Field | Limit | Value | Count |
 | --- | --- | --- | --- |
@@ -42,7 +50,7 @@ Use these details to check the server in the bundle or to prepare a standalone c
 | Privacy policy address | | `https://mcp.yochai.wiki/privacy` | |
 | Terms address | | `https://mcp.yochai.wiki/terms` | |
 | Support contact | | hello@yochai.wiki | |
-| Icon | | `plugin/.claude-plugin/icon.png` | |
+| Icon | | [Yochai icon](https://mcp.yochai.wiki/icon.png) | |
 
 ### Long description (limit 2,000 characters)
 
