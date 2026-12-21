@@ -36,6 +36,8 @@ One **Plugin bundle** submission includes the MCP server declared in `plugin/.mc
 
 The connector uses the default slug `yochai-jewish-texts`. Save the bundle draft through **Save and exit** when available. Reopen the draft from **Submissions** and confirm that the data handling and contact fields still have the intended values. Keep the connector wizard open until the portal confirms a saved draft or shows its submission status. [Anthropic's connector guide](https://claude.com/docs/connectors/building/submission).
 
+After a tool update, open the installed Yochai connector from **Your plugins**. In its menu next to **Share**, select **Refresh tools list**. If the submission form still shows the old descriptions, open a fresh connector draft, choose the refreshed Yochai connection, and confirm the tool list before restoring the listing fields.
+
 ## Server details
 
 Use these details for the standalone connector listing and to check the server in the bundle.
