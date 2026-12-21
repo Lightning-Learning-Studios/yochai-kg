@@ -22,10 +22,17 @@ import re
 import sys
 import zipfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 SERVER_URL = "https://mcp.yochai.wiki/mcp"
 PAGES = "https://mcp.yochai.wiki"
+
+# Keep the OpenAI listing independent of pricing language in the Claude manifest.
+DESCRIPTION = (
+    "Study Torah, Talmud and more. Find passages in Hebrew and English, follow the weekly Torah portion, "
+    "prepare a class, or learn with a study partner. No Yochai account is required."
+)
 
 LONG_DESCRIPTION = (
     "Yochai brings the Jewish library into ChatGPT. Ask a question in plain words and get an answer from real "
@@ -35,8 +42,12 @@ LONG_DESCRIPTION = (
     "3,000 years and see who disagrees. Ask for a short study plan.\n\n"
     "The library holds more than 1,000 works: Tanakh, Mishnah, Talmud, Midrash, Jewish law, philosophy, Mussar, "
     "Kabbalah and Hasidic teaching.\n\n"
-    "Yochai is free and needs no account. It is a study aid, not a rabbinic authority, and it gives no rulings on "
-    "Jewish law. Made by Lightning Studios with Gratz College, supported by the Maimonides Fund."
+    "No Yochai account is required. Yochai is a study aid and gives no rulings on Jewish law. "
+    "Made by Lightning Studios with Gratz College, supported by the Maimonides Fund."
+)
+
+FORGIVENESS_PROMPT = (
+    "What do Jewish sources say about forgiving someone who never apologized? Quote 3 passages with links."
 )
 
 INTERFACE = {
@@ -55,7 +66,7 @@ INTERFACE = {
     ],
     "defaultPrompt": [
         "What is this week's Torah portion, and what is one big question in it?",
-        "What do Jewish sources say about forgiving someone who never apologised?",
+        FORGIVENESS_PROMPT,
         "Show me Genesis 22:2 in Hebrew and English with Rashi's comment.",
     ],
     "websiteURL": "https://www.yochai.wiki",
@@ -67,9 +78,9 @@ INTERFACE = {
 }
 
 POSITIVE = [
-    ("Topic question", "What do Jewish sources say about forgiving someone who never apologised?",
+    ("Topic question", FORGIVENESS_PROMPT,
      "search_passages",
-     "An answer built on 3 or more quoted passages. Each has a reference and a yochai.wiki link. No invented source."),
+     "An answer based on 3 quoted passages. Each has a reference, translation credit and a yochai.wiki link."),
     ("Exact passage", "Show me Genesis 22:2 in Hebrew and English.", "get_passage",
      "The verse in Hebrew and English, the name of the translation, and a yochai.wiki link."),
     ("Weekly portion", "What is this week's Torah portion? Give me one question to think about.",
@@ -77,9 +88,11 @@ POSITIVE = [
      "The correct portion for today's date, a short summary, and one question tied to a quoted verse."),
     ("Commentary", "What does Rashi say on the first verse of Genesis?", "get_passage, get_commentaries",
      "Rashi's comment quoted with its reference, then a plain explanation."),
-    ("Idea and study order", "I want to understand teshuvah (repentance). Where do I start?",
-     "search_concepts, get_learning_path, get_concept_sources",
-     "A short definition, what to learn first, and 2 or 3 opening passages with links."),
+    ("Build a course", "Build me a 4-session course on teshuvah (repentance) for beginners.",
+     ("search_concepts, get_concept, get_learning_path, get_related_concepts, get_concept_sources, "
+      "search_passages, get_passage"),
+     ("4 sessions in study order. Each has a guiding question, a quoted passage with a reference, translation "
+      "credit and a yochai.wiki link, and a discussion question. The course compares different views where available.")),
 ]
 
 NEGATIVE = [
@@ -99,6 +112,16 @@ RELEASE_NOTES = ("First release. 16 read-only tools over the Yochai library of J
 # Limits the directory enforces for a public submission.
 LIMITS = {"displayName": 30, "shortDescription": 30, "longDescription": 4000, "developerName": 80}
 URL_KEYS = ("websiteURL", "supportURL", "privacyPolicyURL", "termsOfServiceURL")
+
+
+def valid_https_url(value: str) -> bool:
+    if re.search(r"[\s\\\x00-\x1f\x7f]", value):
+        return False
+    try:
+        url = urlsplit(value)
+        return url.scheme == "https" and bool(url.hostname) and url.username is None and url.port != 0
+    except ValueError:
+        return False
 
 
 def frontmatter(text: str) -> dict[str, str]:
@@ -122,8 +145,8 @@ def check(manifest: dict, skills: dict[str, str], errors: list[str]) -> None:
         if "\n" in ui[key]:
             errors.append(f"{key} must be one line")
     for key in URL_KEYS:
-        if not ui[key].startswith("https://") or len(ui[key]) > 1024:
-            errors.append(f"{key} must be an https address of 1,024 characters or fewer")
+        if not valid_https_url(ui[key]) or len(ui[key]) > 1024:
+            errors.append(f"{key} must be an HTTPS address without credentials, at most 1,024 characters")
     if len(ui["capabilities"]) > 20 or any(len(c) > 120 or "\n" in c for c in ui["capabilities"]):
         errors.append("capabilities: at most 20, each one line of 120 characters or fewer")
     prompts = ui["defaultPrompt"]
@@ -176,13 +199,16 @@ def build(plugin_dir: Path, out: Path) -> list[str]:
     }
     video = os.getenv("YOCHAI_DEMO_VIDEO_URL", "").strip()
     if video:
-        review["demo_recording_url"] = video
+        if valid_https_url(video):
+            review["demo_recording_url"] = video
+        else:
+            errors.append("YOCHAI_DEMO_VIDEO_URL must be an HTTPS address with a host and no embedded credentials")
 
     manifest = {
         "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
         "name": claude["name"],
         "version": claude["version"],
-        "description": claude["description"],
+        "description": DESCRIPTION,
         "author": claude["author"],
         "homepage": claude["homepage"],
         "repository": claude["repository"],
@@ -230,7 +256,7 @@ def main() -> int:
     with zipfile.ZipFile(args.out) as archive:
         names = archive.namelist()
     print(f"Built {args.out} ({len(names)} files, {args.out.stat().st_size // 1024} KB)")
-    if not os.getenv("YOCHAI_DEMO_VIDEO_URL"):
+    if not os.getenv("YOCHAI_DEMO_VIDEO_URL", "").strip():
         print("Note: no demo video address yet. Set YOCHAI_DEMO_VIDEO_URL and rebuild before you submit.")
     return 0
 
