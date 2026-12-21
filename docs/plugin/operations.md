@@ -34,6 +34,16 @@ python tests/live_open_smoke.py http://127.0.0.1:8000/mcp
 
 The last command calls every tool and prints one line for each check.
 
+## Release a server change
+
+1. Start with the merged `main` commit in a clean checkout. Run `python -m pytest -q` and `ruff check .`.
+2. Deploy `yochai-plugin-test` with the script below. Record the deployment ID and wait for Railway to report **SUCCESS** for that deployment.
+3. Run `python tests/live_open_smoke.py`. Require 26 of 26 checks. If the release changes a public page, open that page on the test service and verify the new text.
+4. Deploy the same commit with `RAILWAY_SERVICE=yochai-plugin bash scripts/deploy_open_test.sh`. Wait for **SUCCESS** on the production deployment.
+5. Run `python tests/live_open_smoke.py https://mcp.yochai.wiki/mcp`. Record the commit, both deployment links, and both check results in the launch tracker.
+
+The plugin host and the main Yochai website publish different policies. Edit the plugin copy in `gateway/pages/` and deploy it with this service. Update the main website’s privacy and terms documents in Termly. Check the published pages after either change.
+
 ## Deploy the test server
 
 ```
@@ -113,3 +123,19 @@ python scripts/sync_plugin_docs.py
 ```
 
 This copies the server's real tool list into the submission document and into the stand-in server that the plugin evals use. The automated checks fail when they differ.
+
+The generated files include an eval snapshot. Obtain the repository’s required approval for snapshot changes before regenerating it. Tool descriptions should explain the tool’s own inputs and results. Keep study instructions in the appropriate skill.
+
+## Track a directory release
+
+Open the same Lightning Studios workspace in [Claude Submissions](https://claude.ai/directory/manage) and [OpenAI Platform Plugins](https://platform.openai.com/plugins). Save the links for the Claude bundle, the standalone Claude connector, and the ChatGPT plugin in the launch tracker. Record the active status and package version for each listing when it changes.
+
+Keep review, approval, and publication as separate tracker entries. Check both portals each day during review. Record any reviewer requests, who owns the change, and which new commit or package resolves it.
+
+For the first 14 days after approval, post a daily 3-line update in the tracker:
+
+1. Installs and active version from each directory portal.
+2. Visits from [Yochai’s PostHog dashboard](https://us.posthog.com/project/158870/dashboard/2514259) with **Traffic type** set to **Only AI**.
+3. Counts of HTTP 429 and 5xx errors from the production Railway service. Compare them with the previous day and report increases promptly.
+
+See [Claude listing instructions](submission-anthropic.md) and [ChatGPT listing instructions](submission-openai.md) for package, review, and publication steps.
