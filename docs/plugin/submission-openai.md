@@ -1,41 +1,38 @@
 # ChatGPT directory submission: Yochai: Jewish Texts
 
-Status: draft, ready to paste after the items in "Before you submit" are done.
-
-Alex performs two steps himself: the business verification, and the final Submit.
+Use these steps to submit and maintain the Yochai plugin in the ChatGPT directory. Use the Lightning Studios organization. Show Alex the exact action and get his approval before selecting **Verify Domain**, **Submit for review**, or **Publish**.
 
 ## Before you submit
 
 | Item | Owner | State |
 | --- | --- | --- |
-| Business verification for Lightning Studios on the OpenAI platform | Alex. It needs company documents. | Open |
-| The production server answers at its final address | Claude | Open. The address goes in `https://mcp.yochai.wiki/mcp`. |
-| Domain verification passes (steps below) | Claude prepares, Alex clicks Verify | Open |
-| The 4 pages are reviewed and live | Alex reviews the legal text | Open |
-| The demo video is recorded and has a public link | To confirm who records it | Open |
-| All 8 test cases pass in ChatGPT developer mode | Claude | Open |
+| Business verification for Lightning Studios on OpenAI Platform | Alex | Approved |
+| Production endpoint and checks | Release owner | `https://mcp.yochai.wiki/mcp` passed 26 of 26 live checks on December 21, 2026. |
+| Privacy, terms, and support pages | Release owner | The revised pages went live on December 21, 2026. |
+| Final ZIP with reviewer-accessible demo | Release owner | The local draft builds. Record a 1-minute demo and include its link for review. |
+| Domain verification and 8 test cases in ChatGPT | Release owner and Alex | Complete on OpenAI Platform before review. |
 
 OpenAI does not let us change the server address after listing without contacting support. Choose the final address before you submit.
 
-## Step 1: Business verification (Alex)
+## Step 1: Build and upload the ZIP
 
-1. Open https://platform.openai.com/settings/organization/general.
-2. Under **Verifications**, start the business verification for Lightning Studios.
-3. Upload the company documents the form asks for.
-4. Wait for the confirmation email. The publisher name on the listing must match the verified name.
+1. Confirm the organization and verification in [OpenAI settings](https://platform.openai.com/settings/organization/general).
+2. Use the builder from [pull request 13](https://github.com/Lightning-Learning-Studios/yochai-kg/pull/13) in a clean checkout based on current `main`.
+3. For the review ZIP, set `YOCHAI_DEMO_VIDEO_URL` to the unlisted recording link. Run `python scripts/build_openai_package.py` and verify that `unzip -t dist/yochai-jewish-texts-openai.zip` passes.
+4. Open [OpenAI Platform Plugins](https://platform.openai.com/plugins) and choose **Upload new or existing plugin**. Upload the ZIP. Review the automated findings and the listing details imported from the package.
+5. Fix blocking findings and scan the production tools. Rebuild and upload the package again after listing or skill changes.
 
 ## Step 2: Domain verification
 
-1. Open https://platform.openai.com/plugins and create the plugin with the fields in Step 3.
-2. Enter the server address. The form shows a verification token.
-3. Set the token as the value of the server's verification setting on Railway (to confirm the setting name against the merged code).
-4. Check that this address returns the exact token as plain text:
+1. Open the draft and confirm that it uses `https://mcp.yochai.wiki/mcp`. Copy the domain challenge token from the portal.
+2. Set `OPENAI_APPS_CHALLENGE` on the production Railway service `yochai-plugin`. Keep the token out of command arguments, logs, and the tracker.
+3. Deploy the setting to the production service. Compare the response at the address below with the portal token inside a script. Show only whether they match.
 
 ```text
 https://<the server host>/.well-known/openai-apps-challenge
 ```
 
-5. Press **Verify Domain**.
+4. Show Alex the domain and exact verification action. Get his explicit approval before selecting **Verify Domain**.
 
 ## Step 3: Listing fields
 
@@ -131,8 +128,11 @@ Upload the video where the reviewer can open it without sign-in, and paste the l
 First release. 16 read-only tools over the Yochai library of Jewish texts. No sign-in. Text answers only. A passage card is planned for the next release.
 ```
 
-## The steps Alex performs
+## Review, publish, and update
 
-1. Complete the business verification (Step 1).
-2. Press **Verify Domain** after the token is live (Step 2).
-3. Open https://platform.openai.com/plugins, paste the fields, tick the confirmation boxes and press **Submit for review**.
+1. Check the imported listing, 8 test cases, demo link, and release notes. Resolve required findings and confirm the domain is verified.
+2. Show Alex the final dashboard summary. Alex completes the policy acknowledgments. Get his explicit approval before selecting **Submit for review**.
+3. Check review status in the portal and record it in the launch tracker. After approval, get Alex’s approval before publishing. Confirm the portal shows the active version.
+4. OpenAI picks up eligible changes to the same MCP server after automated checks. Upload a new ZIP when the listing metadata or bundled skills change.
+
+See [OpenAI’s submission guide](https://developers.openai.com/plugins/deploy/submission) and [the operations guide](operations.md#track-a-directory-release).

@@ -8,7 +8,7 @@ Use this guide to prepare the Yochai plugin bundle and standalone connector for 
 | --- | --- |
 | The public repository holds the plugin on its default branch | Confirmed on December 20, 2026 |
 | The production server answers at its final address | 26 of 26 live checks passed on December 20, 2026. |
-| The pages `/privacy`, `/terms` and `/support` are reviewed and live | The revised pages await merge and deployment. See [pull request 25](https://github.com/Lightning-Learning-Studios/yochai-kg/pull/25). |
+| The pages `/privacy`, `/terms` and `/support` are reviewed and live | The revised pages went live on December 21, 2026. See [pull request 25](https://github.com/Lightning-Learning-Studios/yochai-kg/pull/25). |
 | The directory listing contact | hello@yochai.wiki |
 | The icon file is final | To confirm |
 | Each community author has agreed in writing | Not needed for this submission. A named author's skills stay off the shelf until that author agrees. |
@@ -27,10 +27,14 @@ One **Plugin bundle** submission includes the MCP server declared in `plugin/.mc
 ## Standalone connector submission
 
 1. In the same workspace, select **Submit new**, then **MCP connector**.
-2. Enter the server address from the table below. Check Claude's imported tools and confirm they are all read-only.
-3. Enter the listing, use cases, company, and contact details below. Select no authentication.
-4. Confirm the data handling answers against the live [plugin privacy policy](https://mcp.yochai.wiki/privacy). Use this guide and [Anthropic's connector checklist](https://claude.com/docs/connectors/building/submission).
-5. Alex reviews and completes the required acknowledgments. Show him the final summary and get his explicit approval before selecting **Submit**.
+2. Choose **Add custom connector** and enter the server address below. Alex acknowledges the custom connector notice. Use **No sign-in** and leave request headers empty.
+3. Confirm that **Tools** imports 16 read-only tools. Check the descriptions before continuing. Each description should explain its own inputs and results.
+4. Fill **Listing** and **Test & launch** with the details below. Set the capability to **Read only**. Check the optional self-test box only after running every tool in Claude or MCP Inspector.
+5. In **Data handling**, select **We own the API**, **No** for personal health data, and **No** for sponsored content. Yochai owns the library and uses the infrastructure providers in the [plugin privacy policy](https://mcp.yochai.wiki/privacy).
+6. Enter **Lightning Studios** and `https://lightningstudios.ai` under **Company information**. Use Alex Jakubowski and `hello@yochai.wiki` as the primary contact.
+7. Alex reviews and completes the required acknowledgments. Show him the final summary and get his explicit approval before selecting **Submit**.
+
+The connector uses the default slug `yochai-jewish-texts`. Save the bundle draft through **Save and exit** when available. Reopen the draft from **Submissions** and confirm that the data handling and contact fields still have the intended values. Keep the connector wizard open until the portal confirms a saved draft or shows its submission status. [Anthropic's connector guide](https://claude.com/docs/connectors/building/submission).
 
 ## Server details
 
@@ -67,7 +71,7 @@ What you can do:
 
 The library holds more than 1,000 works: Tanakh, Mishnah, Talmud, Midrash, codes of Jewish law, philosophy, Mussar, Kabbalah and Hasidic teaching. A map of about 17,600 concepts connects them, so Claude can tell you what to read first and which texts answer each other.
 
-Yochai is free and needs no account. It is a study aid, not a rabbinic authority, and it gives no rulings on Jewish law.
+Yochai is free and needs no account. It is a study aid and gives no rulings on Jewish law.
 
 Yochai is made by Lightning Studios with Gratz College and is supported by the Maimonides Fund.
 ```
@@ -76,9 +80,9 @@ Count: 1,094 characters.
 
 ### Example prompts for the listing
 
-1. What does Jewish tradition say about forgiving someone who never apologised?
-2. What is this week's Torah portion, and what is one big question in it?
-3. Show me Genesis 22:2 with Rashi's comment.
+1. Find sources on a topic. What do Jewish sources say about forgiving someone who never apologised?
+2. Read a passage with commentary. Show me Genesis 22:2 in Hebrew and English with Rashi’s comment.
+3. Study the weekly Torah portion. What is this week’s Torah portion? Give me one question to think about.
 
 ### Tools
 
@@ -151,4 +155,6 @@ Count with this paragraph: 1,399 characters.
 
 ## Track the listing
 
-Claude scans new commits on the tracked branch. If auto-publish is off, Alex approves each publication. Check review and version status in [Claude Submissions](https://claude.ai/directory/manage).
+Claude scans new commits on the tracked branch. Keep auto-publish off for this launch so Alex can approve each publication. After approval, open the listing and confirm its published state. Pair the connector with the bundle from the same workspace if the portal offers it.
+
+Check [Claude Submissions](https://claude.ai/directory/manage) daily during review. Record each status change and link in the launch tracker. After release, use the bundle’s **Usage** tab for installs and the connector’s dashboard for server and tool health. See [the operations guide](operations.md#track-a-directory-release).
