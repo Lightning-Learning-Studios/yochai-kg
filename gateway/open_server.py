@@ -91,9 +91,8 @@ def tool(name: str, title: str):
 
 
 Ref = Annotated[str, Field(description="A passage reference such as 'Genesis 22:2', 'Psalms 23', 'Berakhot 2a', "
-                                       "'Pirkei Avot 1:14' or 'Rashi on Genesis 22:2'. An id returned by another "
-                                       "tool also works.")]
-ConceptId = Annotated[str, Field(description="A concept id from search_concepts, for example 'cluster_123'.")]
+                                       "'Pirkei Avot 1:14' or 'Rashi on Genesis 22:2', or a Yochai passage ID.")]
+ConceptId = Annotated[str, Field(description="A Yochai concept ID, for example 'cluster_123'.")]
 
 
 @tool("search_passages", "Search Jewish texts")
@@ -112,9 +111,8 @@ async def search_passages(
 @tool("get_passage", "Read a passage")
 async def get_passage(reference: Ref) -> M.PassageResult:
     """Use this when the user names a specific verse, chapter, Mishnah or Talmud page and wants to read or check
-    it. Returns the exact text in Hebrew and English with a link. Accepts a single verse, a range such as
-    'Genesis 22:1-19', a whole chapter, or a Talmud page. When you cite the passage, use the link in the result
-    and name its translation. Do not write a link from memory."""
+    it. Returns the exact text in Hebrew and English with the translation source and a link to the passage.
+    Accepts a single verse, a range such as 'Genesis 22:1-19', a whole chapter, or a Talmud page."""
     return await T.get_passage(reference)
 
 
@@ -160,8 +158,7 @@ async def search_concepts(
     limit: Annotated[int | None, Field(description="How many concepts to return. Default 8, maximum 20.")] = None,
 ) -> M.SearchConceptsResult:
     """Use this when the user wants to explore an idea in Jewish thought and the map of related ideas matters
-    more than one quote. Returns matching concepts with a one-line definition and an id for the other concept
-    tools."""
+    more than one quote. Returns matching concepts with one-line definitions and their Yochai concept IDs."""
     return await T.search_concepts(query, limit)
 
 
@@ -180,7 +177,8 @@ async def get_related_concepts(
     limit: Annotated[int | None, Field(description="How many concepts to return. Default 8, maximum 20.")] = None,
 ) -> M.RelatedConceptsResult:
     """Use this when the user asks who disagrees with an idea, what develops it, or what it resembles. Returns
-    concepts linked to the given one, each with the kind of link. Pass relation CONTRADICTS for opposing views."""
+    concepts linked to the given one, each with the kind of link. The optional CONTRADICTS relation limits
+    results to opposing views."""
     return await T.get_related_concepts(concept_id, relation, limit)
 
 
@@ -245,8 +243,8 @@ async def get_jewish_calendar(
                                                      "Default false (the diaspora schedule).")] = None,
 ) -> M.CalendarResult:
     """Use this when the user asks about this week's Torah portion, today's Daf Yomi page, the Hebrew date or an
-    upcoming holiday. Returns all four for the given date, with references that get_passage accepts and a link
-    to the start of the portion and of the page."""
+    upcoming holiday. Returns the Torah portion, Daf Yomi page, Hebrew date, and holiday information for the
+    given date, with passage references and links to the start of the portion and the Talmud page."""
     return await T.get_jewish_calendar(date, israel)
 
 
@@ -260,7 +258,7 @@ async def list_skills() -> M.ListSkillsResult:
 
 @tool("load_skill", "Open a Yochai study skill")
 async def load_skill(
-    name: Annotated[str, Field(description="The skill name from list_skills, for example 'prepare-to-teach'.")],
+    name: Annotated[str, Field(description="A Yochai study skill name, for example 'prepare-to-teach'.")],
 ) -> M.LoadSkillResult:
     """Use this when the user picks a study skill from the shelf. Returns the full text of that skill: a study
     method, with its author and licence."""
