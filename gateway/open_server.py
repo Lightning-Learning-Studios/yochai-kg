@@ -51,10 +51,12 @@ mcp = FastMCP(
         "Talmud discussions, trace how ideas relate, and report the Jewish calendar. Every passage comes with "
         "its reference, the source of its English translation and a link to read it on yochai.wiki. When you "
         "cite a passage, use the link the tool returned for it and name the translation. Do not write links "
-        "from memory. When someone asks whether a practice is allowed, kosher or required, look up the sources "
-        "before you answer, even if they ask for only yes or no. Quote 1 to 3 passages, each with its link. Say "
-        "where opinions or customs differ. Do not decide the person's own case. Say that the decision belongs to "
-        "their rabbi. Yochai is a study aid, not a rabbinic authority."
+        "from memory. The calendar gives references, not the words of the text. For a question or idea about the "
+        "Torah portion, open a key verse with get_passage first, then quote it with its link. When someone asks "
+        "whether a practice is allowed, kosher or required, look up the sources before you answer, even if they "
+        "ask for only yes or no. Quote 1 to 3 passages, each with its link. Say where opinions or customs differ. "
+        "Do not decide the person's own case. Say that the decision belongs to their rabbi. Yochai is a study "
+        "aid, not a rabbinic authority."
     ),
     website_url="https://www.yochai.wiki",
     stateless_http=True,
@@ -247,7 +249,8 @@ async def get_jewish_calendar(
 ) -> M.CalendarResult:
     """Use this when the user asks about this week's Torah portion, today's Daf Yomi page, the Hebrew date or an
     upcoming holiday. Returns the Torah portion, Daf Yomi page, Hebrew date, and holiday information for the
-    given date, with passage references and links to the start of the portion and the Talmud page."""
+    given date, with passage references and links to the start of the portion and the Talmud page. It does not
+    return the text of the verses, which get_passage provides."""
     return await T.get_jewish_calendar(date, israel)
 
 
