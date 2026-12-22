@@ -248,20 +248,19 @@ async def get_jewish_calendar(
     return await T.get_jewish_calendar(date, israel)
 
 
-@tool("list_skills", "List Yochai study skills")
+@tool("list_skills", "List built-in skills and community credits")
 async def list_skills() -> M.ListSkillsResult:
-    """Use this when the user asks what Yochai can do, asks for study methods, or names a method that may be a
-    community skill. Returns the study skills on the shelf: the core Yochai skills and the community skills
-    approved through Yochai Create, each with its author."""
+    """Use this when the user asks what Yochai can do or asks about a study method or its author.
+    Returns descriptions of built-in skills. Community entries list only the title and author for reference."""
     return await T.list_skills()
 
 
-@tool("load_skill", "Open a Yochai study skill")
+@tool("load_skill", "Open a built-in Yochai study skill")
 async def load_skill(
     name: Annotated[str, Field(description="A Yochai study skill name, for example 'prepare-to-teach'.")],
 ) -> M.LoadSkillResult:
-    """Use this when the user picks a study skill from the shelf. Returns the full text of that skill: a study
-    method, with its author and licence."""
+    """Use this when the user asks to read a built-in Yochai study method. Returns the text of a built-in
+    skill with its author and licence. Community instructions are unavailable."""
     return await T.load_skill(name)
 
 

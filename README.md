@@ -37,7 +37,7 @@ All of it is reachable in two ways: **curated tools** for the common paths, and 
 
 | Door | For whom | Sign-in | What it offers |
 | --- | --- | --- | --- |
-| **Yochai: Jewish Texts** (the plugin) | Anyone who uses Claude or ChatGPT | None | 16 study tools, 9 study skills and a shelf of community skills. See [`plugin/`](./plugin/README.md). |
+| **Yochai: Jewish Texts** (the plugin) | Anyone who uses Claude or ChatGPT | None | 16 study tools, 9 built-in skills and a catalogue of community titles and authors. See [`plugin/`](./plugin/README.md). |
 | **The developer gateway** (below) | Builders and researchers | A free key | Every graph tool, plus `run_cypher` for free traversal. |
 
 To add the plugin in Claude Code:

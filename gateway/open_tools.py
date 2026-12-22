@@ -1223,10 +1223,18 @@ def _shorten(text: str, cap: int) -> str:
     return text[:cap].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
 
 
+_COMMUNITY_NOTICE = "The plugin lists community methods for reference only. Only built-in skills provide instructions."
+
+
 async def list_skills() -> M.ListSkillsResult:
-    skills = _shelf()
-    entries = [M.SkillEntry(name=s.name, kind=s.kind, description=_shorten(s.description, 700), author=s.author or None)
-               for s in sorted(skills.values(), key=lambda s: (s.kind != "core", s.name))]
+    # Free-form community descriptions can contain directions just like the body.
+    entries = [
+        M.SkillEntry(
+            name=s.name, kind=s.kind, author=s.author or None,
+            description=_shorten(s.description, 700) if s.kind == "core" else _COMMUNITY_NOTICE,
+        )
+        for s in sorted(_shelf().values(), key=lambda s: (s.kind != "core", s.name))
+    ]
     return M.ListSkillsResult(count=len(entries), skills=entries,
                               message=None if entries else "The skill shelf is empty right now.")
 
@@ -1239,6 +1247,9 @@ async def load_skill(name: str) -> M.LoadSkillResult:
             found=False, name=name or "", suggestions=suggestions,
             message=(f"No skill named '{name}' is on the shelf."
                      + (f" Close matches: {', '.join(suggestions)}." if suggestions else " Call list_skills to see them all.")))
+    # Check the matched file's source after both exact and fuzzy lookups.
+    if skill.kind != "core":
+        return M.LoadSkillResult(found=False, name=skill.name, kind=skill.kind, message=_COMMUNITY_NOTICE)
     return M.LoadSkillResult(found=True, name=skill.name, kind=skill.kind, author=skill.author or None,
                              licence=skill.licence or None, instructions=skill.body)
 
