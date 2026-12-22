@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "search_passages",
-      "description": "Use this when the user asks what Jewish sources say about a topic, wants a source for an idea, or half remembers a quote. Searches by meaning across more than 1,000 texts and returns real passages in Hebrew and English with their reference, translation source and a link.",
+      "description": "Use this when the user asks what Jewish sources say about a topic, asks whether a practice is allowed or kosher, wants a source for an idea, or half remembers a quote. Searches by meaning across more than 1,000 texts and returns real passages in Hebrew and English with their reference, translation source and a link.",
       "inputSchema": {
         "properties": {
           "query": {

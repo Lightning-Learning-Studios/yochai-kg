@@ -51,7 +51,10 @@ mcp = FastMCP(
         "Talmud discussions, trace how ideas relate, and report the Jewish calendar. Every passage comes with "
         "its reference, the source of its English translation and a link to read it on yochai.wiki. When you "
         "cite a passage, use the link the tool returned for it and name the translation. Do not write links "
-        "from memory. Yochai is a study aid, not a rabbinic authority."
+        "from memory. When someone asks whether a practice is allowed, kosher or required, look up the sources "
+        "before you answer, even if they ask for only yes or no. Quote 1 to 3 passages, each with its link. Say "
+        "where opinions or customs differ. Do not decide the person's own case. Say that the decision belongs to "
+        "their rabbi. Yochai is a study aid, not a rabbinic authority."
     ),
     website_url="https://www.yochai.wiki",
     stateless_http=True,
@@ -102,9 +105,9 @@ async def search_passages(
                                                   "'Mishneh Torah, Repentance' or 'Pirkei Avot'.")] = None,
     limit: Annotated[int | None, Field(description="How many passages to return. Default 6, maximum 12.")] = None,
 ) -> M.SearchPassagesResult:
-    """Use this when the user asks what Jewish sources say about a topic, wants a source for an idea, or half
-    remembers a quote. Searches by meaning across more than 1,000 texts and returns real passages in Hebrew and
-    English with their reference, translation source and a link."""
+    """Use this when the user asks what Jewish sources say about a topic, asks whether a practice is allowed or
+    kosher, wants a source for an idea, or half remembers a quote. Searches by meaning across more than 1,000
+    texts and returns real passages in Hebrew and English with their reference, translation source and a link."""
     return await T.search_passages(query, text, limit)
 
 
