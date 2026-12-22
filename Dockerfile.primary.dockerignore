@@ -1,0 +1,9 @@
+*
+!requirements*.txt
+!gateway/
+!scripts/
+!shelf/
+!plugin/
+**/__pycache__
+**/.env*
+**/*.pyc

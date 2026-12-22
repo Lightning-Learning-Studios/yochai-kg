@@ -14,8 +14,10 @@ import asyncio
 import functools
 import json
 import logging
+import os
 import re
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -24,10 +26,11 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field
+from pydantic.json_schema import SkipJsonSchema
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 
-from . import config
+from . import config, primary_runtime
 from . import models as M
 from . import open_tools as T
 from .limits import RateLimiter, Usage, client_label, flush_usage_forever
@@ -95,17 +98,23 @@ Ref = Annotated[str, Field(description="A passage reference such as 'Genesis 22:
 ConceptId = Annotated[str, Field(description="A Yochai concept ID, for example 'cluster_123'.")]
 
 
+# Keep the original MCP schema on deployments without the optional index.
+PrimaryFlag = bool if os.getenv("YOCHAI_PRIMARY_DIR") else SkipJsonSchema[bool]
+
+
 @tool("search_passages", "Search Jewish texts")
 async def search_passages(
     query: Annotated[str, Field(description="A topic, question or phrase in English or Hebrew.")],
     text: Annotated[str | None, Field(description="Optional. Limit the search to one text, by title, for example "
                                                   "'Mishneh Torah, Repentance' or 'Pirkei Avot'.")] = None,
     limit: Annotated[int | None, Field(description="How many passages to return. Default 6, maximum 12.")] = None,
+    primary_only: Annotated[PrimaryFlag, Field(description="Search just Tanakh, Mishnah and Babylonian Talmud. "
+                                                   "Use for primary passages, without a text filter.")] = False,
 ) -> M.SearchPassagesResult:
     """Use this when the user asks what Jewish sources say about a topic, wants a source for an idea, or half
     remembers a quote. Searches by meaning across more than 1,000 texts and returns real passages in Hebrew and
     English with their reference, translation source and a link."""
-    return await T.search_passages(query, text, limit)
+    return await T.search_passages(query, text, limit, primary_only)
 
 
 @tool("get_passage", "Read a passage")
@@ -357,7 +366,10 @@ async def skill_text(request: Request) -> Response:
 
 @mcp.custom_route("/healthz", methods=["GET"], include_in_schema=False)
 async def healthz(_: Request) -> Response:
-    return JSONResponse({"ok": True, "server": "yochai-jewish-texts", "version": VERSION})
+    body = {"ok": True, "server": "yochai-jewish-texts", "version": VERSION}
+    if engine := primary_runtime.runtime:
+        body["primary"] = {"rerank": engine.index.model is not None, "counts": dict(engine.stats)}
+    return JSONResponse(body)
 
 
 @mcp.custom_route("/.well-known/openai-apps-challenge", methods=["GET"], include_in_schema=False)
@@ -496,6 +508,19 @@ class OpenGate:
 
 def build_app():
     app = mcp.streamable_http_app()
+
+    original = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(server):
+        primary_runtime.start()
+        try:
+            async with original(server) as state:
+                yield state
+        finally:
+            primary_runtime.stop()
+
+    app.router.lifespan_context = lifespan
     app.add_middleware(OpenGate)
     return app
 
@@ -511,8 +536,6 @@ def get_app():
 
 
 def main() -> None:
-    import os
-
     if os.getenv("MCP_TRANSPORT", "http") == "stdio":
         mcp.run()
     else:
