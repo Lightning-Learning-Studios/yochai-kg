@@ -79,19 +79,19 @@ Every tool only reads. Every tool carries a title, `readOnlyHint: true` and `des
 | Tool | Title | What it does | Reads only |
 | --- | --- | --- | --- |
 | `search_passages` | Search Jewish texts | Searches by meaning across more than 1,000 texts and returns real passages in Hebrew and English with their reference, translation source and a link. | Yes |
-| `get_passage` | Read a passage | Returns the exact text in Hebrew and English with a link. Accepts a single verse, a range such as 'Genesis 22:1-19', a whole chapter, or a Talmud page. When you cite the passage, use the link in the result and name its translation. Do not write a link from memory. | Yes |
+| `get_passage` | Read a passage | Returns the exact text in Hebrew and English with the translation source and a link to the passage. Accepts a single verse, a range such as 'Genesis 22:1-19', a whole chapter, or a Talmud page. | Yes |
 | `get_commentaries` | Read commentaries on a passage | Returns the commentators' own words and the list of every commentator available on that passage. | Yes |
 | `get_cross_references` | Find linked passages | Returns the linked passages with a short excerpt and a count of links by kind. | Yes |
 | `get_talmud_discussion` | Map a Talmud discussion | Covers the Babylonian Talmud. | Yes |
-| `search_concepts` | Search ideas in Jewish thought | Returns matching concepts with a one-line definition and an id for the other concept tools. | Yes |
+| `search_concepts` | Search ideas in Jewish thought | Returns matching concepts with one-line definitions and their Yochai concept IDs. | Yes |
 | `get_concept` | Explain a concept | Returns the definition, the question the concept answers, its key insight, its historical span and the closest related concepts. | Yes |
-| `get_related_concepts` | Find related concepts | Returns concepts linked to the given one, each with the kind of link. Pass relation CONTRADICTS for opposing views. | Yes |
+| `get_related_concepts` | Find related concepts | Returns concepts linked to the given one, each with the kind of link. The optional CONTRADICTS relation limits results to opposing views. | Yes |
 | `get_learning_path` | Plan what to learn first | Returns the concepts to learn first and the concepts this one leads to. | Yes |
 | `get_concept_sources` | Read the sources behind a concept | Returns the passages that ground it, in Hebrew and English, drawn from different texts where possible. | Yes |
 | `browse_themes` | Browse the map of Jewish thought | Returns the 11 great themes of the tradition, then the groups inside a theme, then the concepts inside a group. | Yes |
 | `list_texts` | List the texts in the library | Returns titles with author, era and category, and the count of texts in every category. | Yes |
 | `get_study_path` | Get a guided path through a text | Returns the ordered steps of that text's study path: the idea of each step, a summary and its anchor quote. | Yes |
-| `get_jewish_calendar` | Check the Jewish calendar | Returns all four for the given date, with references that get_passage accepts and a link to the start of the portion and of the page. | Yes |
+| `get_jewish_calendar` | Check the Jewish calendar | Returns the Torah portion, Daf Yomi page, Hebrew date, and holiday information for the given date, with passage references and links to the start of the portion and the Talmud page. It does not return the text of the verses, which get_passage provides. | Yes |
 | `list_skills` | List Yochai study skills | Returns the study skills on the shelf: the core Yochai skills and the community skills approved through Yochai Create, each with its author. | Yes |
 | `load_skill` | Open a Yochai study skill | Returns the full text of that skill: a study method, with its author and licence. | Yes |
 
