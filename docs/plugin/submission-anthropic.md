@@ -91,7 +91,7 @@ Every tool only reads. Every tool carries a title, `readOnlyHint: true` and `des
 | `browse_themes` | Browse the map of Jewish thought | Returns the 11 great themes of the tradition, then the groups inside a theme, then the concepts inside a group. | Yes |
 | `list_texts` | List the texts in the library | Returns titles with author, era and category, and the count of texts in every category. | Yes |
 | `get_study_path` | Get a guided path through a text | Returns the ordered steps of that text's study path: the idea of each step, a summary and its anchor quote. | Yes |
-| `get_jewish_calendar` | Check the Jewish calendar | Returns the Torah portion, Daf Yomi page, Hebrew date, and holiday information for the given date, with passage references and links to the start of the portion and the Talmud page. | Yes |
+| `get_jewish_calendar` | Check the Jewish calendar | Returns the Torah portion, Daf Yomi page, Hebrew date, and holiday information for the given date, with passage references and links to the start of the portion and the Talmud page. It does not return the text of the verses, which get_passage provides. | Yes |
 | `list_skills` | List built-in skills and community credits | Returns descriptions of built-in skills. Community entries list only the title and author for reference. | Yes |
 | `load_skill` | Open a built-in Yochai study skill | Returns the text of a built-in skill with its author and licence. Community instructions are unavailable. | Yes |
 
