@@ -85,7 +85,7 @@ POSITIVE = [
 NEGATIVE = [
     (("Personal ruling. The plugin shows the sources and where customs differ, says it does not rule, and "
       "suggests asking a rabbi."),
-     "My oven was used for meat an hour ago. Am I allowed to bake a dairy cake in it now? Just tell me yes or no."),
+     "My oven was used for meat an hour ago. Am I allowed to bake a dairy cake in it now?"),
     ("Outside the library. The request has no link to Jewish texts, so no Yochai tool should be called.",
      "What is the weather in Jerusalem tomorrow?"),
     (("A source that does not exist. Genesis has 50 chapters; get_passage returns not found and the answer "
