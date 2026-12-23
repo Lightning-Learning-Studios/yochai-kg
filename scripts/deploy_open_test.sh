@@ -20,7 +20,15 @@ rsync -a --exclude .git --exclude .venv --exclude __pycache__ --exclude .pytest_
   --exclude .ruff_cache --exclude '*.egg-info' --exclude 'plugin/evals/results' "$ROOT/" "$STAGE/"
 cp "$STAGE/railway.open.json" "$STAGE/railway.json"
 # Railway's current builder reads the start command from a Procfile when it is uploaded this way.
-echo 'web: python -m uvicorn gateway.open_server:get_app --factory --host 0.0.0.0 --port $PORT' > "$STAGE/Procfile"
+python3 - "$STAGE" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+stage = Path(sys.argv[1])
+command = json.loads((stage / "railway.json").read_text())["deploy"]["startCommand"]
+(stage / "Procfile").write_text(f"web: {command}\n")
+PYTHON
 
 cd "$STAGE"
 railway up --project "$PROJECT" --environment production --service "$SERVICE" --detach
