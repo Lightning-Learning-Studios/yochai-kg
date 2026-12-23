@@ -1,12 +1,13 @@
-"""The skill shelf: study skills the open server can hand to any assistant.
+"""The skill shelf shared by Yochai Create and the open server.
 
 Two folders feed it:
   plugin/skills/<name>/SKILL.md      the core skills that ship in the plugin
   shelf/community/<name>/SKILL.md    skills approved through Yochai Create
 
 A community skill reaches the shelf only through a merged pull request, so
-every skill here has passed review. Folders whose name starts with an
-underscore (for example shelf/_held) are never served.
+every skill here has passed review. Only core skills provide instructions
+through MCP. Folders whose names start with an underscore (for example
+shelf/_held) are never served.
 """
 from __future__ import annotations
 

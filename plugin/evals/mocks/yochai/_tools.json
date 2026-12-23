@@ -467,7 +467,7 @@
     },
     {
       "name": "list_skills",
-      "description": "Use this when the user asks what Yochai can do, asks for study methods, or names a method that may be a community skill. Returns the study skills on the shelf: the core Yochai skills and the community skills approved through Yochai Create, each with its author.",
+      "description": "Use this when the user asks what Yochai can do or asks about a study method or its author. Returns descriptions of built-in skills. Community entries list only the title and author for reference.",
       "inputSchema": {
         "properties": {},
         "title": "list_skillsArguments",
@@ -476,7 +476,7 @@
     },
     {
       "name": "load_skill",
-      "description": "Use this when the user picks a study skill from the shelf. Returns the full text of that skill: a study method, with its author and licence.",
+      "description": "Use this when the user asks to read a built-in Yochai study method. Returns the text of a built-in skill with its author and licence. Community instructions are unavailable.",
       "inputSchema": {
         "properties": {
           "name": {

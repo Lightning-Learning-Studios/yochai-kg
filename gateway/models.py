@@ -284,7 +284,7 @@ class CalendarResult(BaseModel):
 
 class SkillEntry(BaseModel):
     name: str
-    kind: str = Field(description="'core' ships with Yochai. 'community' was written by a named author and approved.")
+    kind: str = Field(description="'core' ships with Yochai. 'community' lists a title and author for reference only.")
     description: str
     author: str | None = None
 
@@ -301,6 +301,6 @@ class LoadSkillResult(BaseModel):
     kind: str | None = None
     author: str | None = None
     licence: str | None = None
-    instructions: str | None = Field(None, description="The full text of the skill: a study method written for an assistant.")
+    instructions: str | None = Field(None, description="The full text of a built-in skill. Unavailable for community entries.")
     message: str | None = None
     suggestions: list[str] = []

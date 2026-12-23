@@ -92,8 +92,8 @@ Every tool only reads. Every tool carries a title, `readOnlyHint: true` and `des
 | `list_texts` | List the texts in the library | Returns titles with author, era and category, and the count of texts in every category. | Yes |
 | `get_study_path` | Get a guided path through a text | Returns the ordered steps of that text's study path: the idea of each step, a summary and its anchor quote. | Yes |
 | `get_jewish_calendar` | Check the Jewish calendar | Returns the Torah portion, Daf Yomi page, Hebrew date, and holiday information for the given date, with passage references and links to the start of the portion and the Talmud page. It does not return the text of the verses, which get_passage provides. | Yes |
-| `list_skills` | List Yochai study skills | Returns the study skills on the shelf: the core Yochai skills and the community skills approved through Yochai Create, each with its author. | Yes |
-| `load_skill` | Open a Yochai study skill | Returns the full text of that skill: a study method, with its author and licence. | Yes |
+| `list_skills` | List built-in skills and community credits | Returns descriptions of built-in skills. Community entries list only the title and author for reference. | Yes |
+| `load_skill` | Open a built-in Yochai study skill | Returns the text of a built-in skill with its author and licence. Community instructions are unavailable. | Yes |
 
 ### Notes for the reviewer
 
@@ -102,7 +102,8 @@ Every tool only reads. Every tool carries a title, `readOnlyHint: true` and `des
 - Every tool is read-only. There is no write tool and no general query tool.
 - Tool descriptions describe the tool. They contain no instructions to Claude.
 - Errors are plain sentences that say what to change, for example "No passage found for 'Genesis 99:1'. Genesis has 50 chapters."
-- list_skills and load_skill return study guides from our public repository. A team member reviews and merges each one by pull request. The server does not fetch skill text from any other place.
+- list_skills lists built-in methods and credits community titles and authors. load_skill returns instructions only for built-in skills. The plugin never downloads, installs or follows community methods.
+- Answers include passage links and translation credits. The plugin adds no ads or invitations to save work on Yochai.
 - Texts are shown under Yochai's display licences, with the source of each translation credited in the result.
 ```
 
@@ -124,10 +125,20 @@ A plugin bundle is the folder of skills that tells Claude how to use the tools w
 Long description: use the Part 1 text, and add this paragraph at the end.
 
 ```text
-The plugin adds 9 skills: find a source, this week's portion and today's page, explain a passage, prepare to teach, practical law with sources, holiday preparation, study partner mode with six reading lenses, build a course, and a shelf of community skills that grows as the Yochai community adds to it.
+The plugin includes 9 skills. Find a source, follow the weekly portion and daily Talmud page, explore a passage, prepare a class, study Jewish law, plan for a holiday, study with a partner, build a course or browse study methods. The catalogue lists community titles and authors for reference only.
 ```
 
-Count with this paragraph: 1,399 characters.
+Count with this paragraph: 1,394 characters.
+
+### Resubmit the existing bundle with version 0.1.1
+
+Use this process for the December review. The plugin bundle includes the server. The existing standalone connector has a separate listing.
+
+1. After the merge, deploy the server to test and then production. Run the live checks on each server before you proceed.
+2. In [Claude Submissions](https://claude.ai/directory/manage), open the existing bundle. Confirm that Claude sees version 0.1.1 and the updated commit. Check both policy findings under **Feedback**.
+3. Check that the catalogue only credits community methods and the built-in skills no longer suggest saving work on Yochai. Keep the links and translation credits that help readers check a passage.
+4. Show Alex the full submission and get his approval before you submit. Record the review status in the launch tracker.
+5. Wait for Claude to clear the bundle before changing the standalone connector. Check its feedback first. Editing the listing can end the option to appeal. Get separate approval before resubmitting it.
 
 ### Checks the bundle passes
 

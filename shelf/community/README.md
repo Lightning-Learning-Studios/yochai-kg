@@ -1,6 +1,6 @@
 # Community skills
 
-This folder is the live skill shelf of the Yochai plugin. The server reads it and offers each skill through the `list_skills` and `load_skill` tools. A skill that is merged here reaches every user on the next deploy. No plugin update is needed.
+After a merge and deployment, Yochai Create can read each method through the public web feed. The plugin lists the method's title and author through `list_skills` for reference only. The `load_skill` tool returns instructions only for built-in skills.
 
 ## How a skill gets here
 

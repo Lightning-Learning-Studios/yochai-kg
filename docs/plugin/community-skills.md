@@ -1,6 +1,6 @@
 # How a Yochai Create skill reaches the plugin
 
-A person writes a skill in Yochai Create. A Yochai reviewer approves it. If the author agrees, the skill then appears in the Yochai plugin for Claude and ChatGPT, with the author's name on it.
+A person writes a skill in Yochai Create. After review and author consent, the plugin can list the title and author. The full method stays available through the Yochai Create web feed.
 
 This page explains the path, what you must check, and how to take a skill down.
 
@@ -9,7 +9,7 @@ This page explains the path, what you must check, and how to take a skill down.
 1. A robot checks Yochai Create once a day for approved skills.
 2. For each new skill, the robot opens one pull request in this repository. A pull request is a proposed change that waits for a person to accept it.
 3. You read the pull request and merge it, or you close it.
-4. After the merge, the server restarts by itself. The skill is then on the shelf for every user, the same day. Users do not update anything.
+4. On the next deployment, the plugin lists the title and author. Users do not need to update the plugin.
 
 The robot cannot merge. A skill never reaches users without a person's decision.
 
@@ -24,7 +24,7 @@ This repository is the one home of community skills. The folder `shelf/community
 
 | Place it shows | How |
 | --- | --- |
-| The plugin, in Claude and ChatGPT | The tools `list_skills` and `load_skill` |
+| The plugin, in Claude and ChatGPT | `list_skills` lists community titles and authors for reference. Only built-in skills provide instructions through `load_skill`. |
 | Any website, including the community list in Yochai Create | The public feed below |
 
 The feed is two web addresses on the plugin server. Both need no sign-in.

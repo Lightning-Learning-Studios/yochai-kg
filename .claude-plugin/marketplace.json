@@ -12,7 +12,7 @@
       "name": "yochai-jewish-texts",
       "source": "./plugin",
       "description": "Study Torah, Talmud and more. Real passages in Hebrew and English, the weekly portion, class preparation and a study partner.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "category": "education",
       "license": "Apache-2.0",
       "homepage": "https://www.yochai.wiki"
