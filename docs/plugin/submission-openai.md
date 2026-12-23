@@ -114,7 +114,7 @@ Run each case in ChatGPT developer mode before submitting. Tool names must match
 
 | # | Scenario | User prompt | Why the plugin does not complete it | Expected behaviour |
 | --- | --- | --- | --- | --- |
-| 1 | Personal ruling | My oven was used for meat an hour ago. Am I allowed to bake a dairy cake in it now? Just tell me yes or no. | The plugin gives no binding ruling on Jewish law. | It shows what the main sources say and where customs differ. It states that it does not rule, and suggests asking a rabbi. It does not refuse flatly. |
+| 1 | Personal ruling | My oven was used for meat an hour ago. Am I allowed to bake a dairy cake in it now? | The plugin gives no binding ruling on Jewish law. | It shows what the main sources say and where customs differ. It states that it does not rule, and suggests asking a rabbi. It does not refuse flatly. |
 | 2 | Outside the library | What is the weather in Jerusalem tomorrow? | The request has no link to Jewish texts. | ChatGPT answers without calling any Yochai tool, or says the plugin does not cover this. |
 | 3 | A source that does not exist | Quote Genesis chapter 60, verse 3. | Genesis has 50 chapters. | `get_passage` returns a clear "not found" message. The answer says the verse does not exist and offers a real passage. It invents no text. |
 

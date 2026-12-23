@@ -51,7 +51,12 @@ mcp = FastMCP(
         "Talmud discussions, trace how ideas relate, and report the Jewish calendar. Every passage comes with "
         "its reference, the source of its English translation and a link to read it on yochai.wiki. When you "
         "cite a passage, use the link the tool returned for it and name the translation. Do not write links "
-        "from memory. Yochai is a study aid, not a rabbinic authority."
+        "from memory. The calendar gives references, not the words of the text. For a question or idea about the "
+        "Torah portion, open a key verse with get_passage first, then quote it with its link. When someone asks "
+        "whether a practice is allowed, kosher or required, look up the sources before you answer, even if they "
+        "ask for only yes or no. Quote 1 to 3 passages, each with its link. Say where opinions or customs differ. "
+        "Do not decide the person's own case. Say that the decision belongs to their rabbi. Yochai is a study "
+        "aid, not a rabbinic authority."
     ),
     website_url="https://www.yochai.wiki",
     stateless_http=True,
@@ -91,9 +96,8 @@ def tool(name: str, title: str):
 
 
 Ref = Annotated[str, Field(description="A passage reference such as 'Genesis 22:2', 'Psalms 23', 'Berakhot 2a', "
-                                       "'Pirkei Avot 1:14' or 'Rashi on Genesis 22:2'. An id returned by another "
-                                       "tool also works.")]
-ConceptId = Annotated[str, Field(description="A concept id from search_concepts, for example 'cluster_123'.")]
+                                       "'Pirkei Avot 1:14' or 'Rashi on Genesis 22:2', or a Yochai passage ID.")]
+ConceptId = Annotated[str, Field(description="A Yochai concept ID, for example 'cluster_123'.")]
 
 
 @tool("search_passages", "Search Jewish texts")
@@ -103,18 +107,17 @@ async def search_passages(
                                                   "'Mishneh Torah, Repentance' or 'Pirkei Avot'.")] = None,
     limit: Annotated[int | None, Field(description="How many passages to return. Default 6, maximum 12.")] = None,
 ) -> M.SearchPassagesResult:
-    """Use this when the user asks what Jewish sources say about a topic, wants a source for an idea, or half
-    remembers a quote. Searches by meaning across more than 1,000 texts and returns real passages in Hebrew and
-    English with their reference, translation source and a link."""
+    """Use this when the user asks what Jewish sources say about a topic, asks whether a practice is allowed or
+    kosher, wants a source for an idea, or half remembers a quote. Searches by meaning across more than 1,000
+    texts and returns real passages in Hebrew and English with their reference, translation source and a link."""
     return await T.search_passages(query, text, limit)
 
 
 @tool("get_passage", "Read a passage")
 async def get_passage(reference: Ref) -> M.PassageResult:
     """Use this when the user names a specific verse, chapter, Mishnah or Talmud page and wants to read or check
-    it. Returns the exact text in Hebrew and English with a link. Accepts a single verse, a range such as
-    'Genesis 22:1-19', a whole chapter, or a Talmud page. When you cite the passage, use the link in the result
-    and name its translation. Do not write a link from memory."""
+    it. Returns the exact text in Hebrew and English with the translation source and a link to the passage.
+    Accepts a single verse, a range such as 'Genesis 22:1-19', a whole chapter, or a Talmud page."""
     return await T.get_passage(reference)
 
 
@@ -160,8 +163,7 @@ async def search_concepts(
     limit: Annotated[int | None, Field(description="How many concepts to return. Default 8, maximum 20.")] = None,
 ) -> M.SearchConceptsResult:
     """Use this when the user wants to explore an idea in Jewish thought and the map of related ideas matters
-    more than one quote. Returns matching concepts with a one-line definition and an id for the other concept
-    tools."""
+    more than one quote. Returns matching concepts with one-line definitions and their Yochai concept IDs."""
     return await T.search_concepts(query, limit)
 
 
@@ -180,7 +182,8 @@ async def get_related_concepts(
     limit: Annotated[int | None, Field(description="How many concepts to return. Default 8, maximum 20.")] = None,
 ) -> M.RelatedConceptsResult:
     """Use this when the user asks who disagrees with an idea, what develops it, or what it resembles. Returns
-    concepts linked to the given one, each with the kind of link. Pass relation CONTRADICTS for opposing views."""
+    concepts linked to the given one, each with the kind of link. The optional CONTRADICTS relation limits
+    results to opposing views."""
     return await T.get_related_concepts(concept_id, relation, limit)
 
 
@@ -245,8 +248,9 @@ async def get_jewish_calendar(
                                                      "Default false (the diaspora schedule).")] = None,
 ) -> M.CalendarResult:
     """Use this when the user asks about this week's Torah portion, today's Daf Yomi page, the Hebrew date or an
-    upcoming holiday. Returns all four for the given date, with references that get_passage accepts and a link
-    to the start of the portion and of the page."""
+    upcoming holiday. Returns the Torah portion, Daf Yomi page, Hebrew date, and holiday information for the
+    given date, with passage references and links to the start of the portion and the Talmud page. It does not
+    return the text of the verses, which get_passage provides."""
     return await T.get_jewish_calendar(date, israel)
 
 
@@ -260,7 +264,7 @@ async def list_skills() -> M.ListSkillsResult:
 
 @tool("load_skill", "Open a Yochai study skill")
 async def load_skill(
-    name: Annotated[str, Field(description="The skill name from list_skills, for example 'prepare-to-teach'.")],
+    name: Annotated[str, Field(description="A Yochai study skill name, for example 'prepare-to-teach'.")],
 ) -> M.LoadSkillResult:
     """Use this when the user picks a study skill from the shelf. Returns the full text of that skill: a study
     method, with its author and licence."""

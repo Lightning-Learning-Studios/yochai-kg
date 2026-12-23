@@ -1,10 +1,8 @@
-<!-- DRAFT, needs Alex's review before publishing. This is legal text. Items marked "to confirm" are not final. -->
-
 # Terms of Use for Yochai: Jewish Texts
 
-Last updated: November 20, 2026 (draft)
+Last updated: December 20, 2026
 
-Yochai: Jewish Texts is a free study tool from Lightning Studios, built with Gratz College and supported by the Maimonides Fund. When you use it, you agree to these terms.
+Yochai: Jewish Texts is a free study tool from Lightning Studios, built with Gratz College and supported by the Maimonides Fund. By using the plugin or its standalone connector, you agree to these terms. Your assistant provider has its own terms. The [Yochai website terms](https://www.yochai.wiki/terms-of-use) apply when you use the website.
 
 ## 1. A study aid
 
@@ -14,7 +12,7 @@ The plugin finds passages with automated search. Some summaries, concept descrip
 
 ## 2. The texts
 
-Yochai shows texts and translations under its display licences, with credit to the source of each translation. You may read, quote and teach from what the plugin shows, with that credit. The texts and translations belong to their authors, translators and publishers.
+Yochai displays texts and credits translation sources. Each source may have its own licence and attribution requirements. Follow the source’s licence and applicable law when you quote, share, or otherwise reuse a text or translation.
 
 ## 3. Fair use
 
@@ -31,7 +29,7 @@ We can limit or block use that breaks these terms.
 
 ## 4. The code
 
-The server code and the skills are open source under the Apache License 2.0. That licence covers the code. It does not cover the texts and translations.
+The plugin and server repository uses the Apache License 2.0. Check each community skill for its own licence. The repository licence does not grant rights to the source texts and translations.
 
 ## 5. Availability
 
@@ -39,19 +37,14 @@ We provide the plugin "as is", with no warranty. We can change it, limit it or s
 
 ## 6. Age
 
-You must be 13 or older to use the plugin.
+You must be at least 13 and meet your assistant provider’s minimum age and other eligibility requirements.
 
 ## 7. Privacy
 
-The privacy policy at `/privacy` says what the server receives and keeps.
+The [plugin privacy policy](/privacy) explains what the service receives and keeps.
 
-## 8. Governing law
-
-The law of (to confirm) governs these terms.
-
-## 9. Changes and contact
+## 8. Changes and contact
 
 We will post changes on this page and update the date at the top.
 
-Lightning Studios
-support@lightningstudios.ai (to confirm)
+Email Lightning Studios at [hello@yochai.wiki](mailto:hello@yochai.wiki).

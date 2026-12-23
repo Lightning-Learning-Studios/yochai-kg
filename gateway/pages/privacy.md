@@ -1,65 +1,37 @@
-<!-- DRAFT, needs Alex's review before publishing. This is legal text. Items marked "to confirm" are not final. -->
-
 # Privacy Policy for Yochai: Jewish Texts
 
-Last updated: November 20, 2026 (draft)
+Last updated: December 20, 2026
 
-Yochai: Jewish Texts is a free study tool from Lightning Studios. It lets an assistant such as Claude or ChatGPT search and read Jewish texts. This page says what the server receives and what it keeps.
+Lightning Studios operates Yochai: Jewish Texts. This policy covers the plugin, its standalone connector, and the pages at `mcp.yochai.wiki`. It applies when you use Yochai through an assistant such as Claude or ChatGPT. Yochai does not require a separate account.
 
-## The short version
+## What we receive and why
 
-- You need no account and no sign-in.
-- We do not store your questions or the answers.
-- We do not sell data, and we show no advertisements.
+- Your assistant sends the tool inputs it needs to answer your request. These may include search text or a passage reference. We use those inputs to find and return Jewish texts. Please leave personal details and confidential information out of requests.
+- We receive the connecting network address and technical information about the request. The address may belong to your assistant provider. We use it to protect the service and apply request limits. We use the assistant name or browser identification to group usage by client.
+- We use technical logs and totals for tool calls, errors, and connections to operate and improve the service. We do not sell personal data or use plugin requests for advertising.
+- If you email us, we receive your address and the information you include. We use it to reply and handle your request.
 
-## What the server receives
+## What we keep
 
-When your assistant uses the plugin, it sends a request to our server. The request contains:
+| Data | Retention |
+| --- | --- |
+| Tool inputs and results | The server reuses some recent results from memory for up to 15 minutes. Cached results can contain search text. The server removes expired entries when it looks them up again, replaces them, or restarts. It also keeps a limited set of search vectors in memory until restart. We do not maintain a conversation history. |
+| Request-limit data | The application uses the connecting IP address or a code derived from it to count requests in a rolling 24-hour window. This state stays in memory and clears on restart. The separate code used to count distinct callers changes daily. |
+| Technical logs | Railway retains hosting and application logs for 30 days on our current plan. Routine tool logs include the tool name, client category, success or error, and response time. [Railway log retention](https://docs.railway.com/observability/logs#log-retention). |
+| Usage totals | The service keeps aggregated daily totals for reporting. The exported totals contain no tool inputs, results, network addresses, or individual identifiers. |
+| Support messages | We keep messages as needed to resolve the request, comply with legal obligations, and keep a record of the response. |
 
-- the search text or the passage reference that the assistant chose;
-- your network address (IP address), which every internet request carries;
-- the name of the assistant software, such as "Claude" or "ChatGPT".
+## Who processes the data
 
-We do not receive your name, your email address, or the rest of your conversation.
+- [Railway](https://railway.com/legal/privacy) hosts the server and processes the requests it receives.
+- [DeepInfra](https://deepinfra.com/privacy) receives search text when we use its embedding service to find related passages or concepts. We send the search text without the caller’s network address or assistant name. DeepInfra describes what it keeps in its privacy policy.
+- [Supabase](https://supabase.com/privacy) hosts the daily usage totals when the reporting connection is enabled. The service sends only the totals described above.
+- Your assistant provider handles your conversation under its own privacy policy. [Anthropic privacy policy](https://www.anthropic.com/legal/privacy) and [OpenAI privacy policy](https://openai.com/policies/privacy-policy/).
 
-## What the server keeps
+When you open a result link, the Yochai website can use tags in the link to tell which assistant sent the visit. The [Yochai website privacy policy](https://www.yochai.wiki/privacy-policy) explains how the website handles those visits.
 
-| What we keep | Why | How long |
-| --- | --- | --- |
-| A daily count of calls for each tool | To see which features people use | 24 months (to confirm) |
-| A one-way hash of your network address | To apply fair-use limits and to count visitors | The hash changes every day. We cannot turn it back into an address. |
-| The name of the assistant software | To count use from Claude and from ChatGPT | 24 months (to confirm) |
-| Short technical logs: time, tool name, response time, error code | To find and repair faults | 30 days (to confirm) |
+## Your choices and contact
 
-The server does not write your search text, your passage references, or the results to any log or database. The server holds recent results in memory for a few minutes to answer repeat requests faster. That memory holds no address and is cleared on every restart.
+You can disconnect the plugin in your assistant’s settings to stop future requests from that assistant. To ask about your data or request access, a correction, or deletion where applicable, email [hello@yochai.wiki](mailto:hello@yochai.wiki). Please describe the request without sending sensitive information.
 
-## Who else processes data
-
-| Company | What it receives | Why |
-| --- | --- | --- |
-| DeepInfra | The search text only, with no address and no identity | It turns the text into a list of numbers that the search uses |
-| Railway | All requests, as our hosting company | It runs the server |
-| Anthropic or OpenAI | Your conversation, under their own privacy policies | They run the assistant you use |
-
-Calendar answers, such as this week's Torah portion, are computed on our server. No outside service receives them.
-
-## Links to Yochai
-
-Results contain links to the Yochai website. If you open a link, the privacy policy of that website applies.
-
-## Children
-
-The plugin is for people aged 13 and over. We do not knowingly collect personal data from anyone younger.
-
-## Your choices
-
-We hold no account and no stored questions, so there is nothing to export or delete for one person. To stop all processing, remove the plugin from your assistant. If you have a question about your data, write to us.
-
-## Changes
-
-We will post changes on this page and update the date at the top.
-
-## Contact
-
-Lightning Studios
-support@lightningstudios.ai (to confirm)
+Yochai is for people aged 13 and over, subject to the minimum age and other rules of their assistant provider. If you believe a child under 13 sent personal information to us, please contact us.
