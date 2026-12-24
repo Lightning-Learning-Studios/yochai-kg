@@ -217,11 +217,11 @@ TERM_USES = f"""
 MATCH (t:Term {{key: $key}})<-[u:USES_TERM]-(tu:TextUnit)
 WHERE coalesce(u.primary, true)
 WITH tu, u LIMIT $scan
-WITH tu, collect(u)[0] AS use ORDER BY tu.canonical_id
-WITH tu.text_slug AS text_slug, count(*) AS total, collect({{unit: tu, use: use}})[0..3] AS top
+WITH tu, collect(u)[0] AS usage_record ORDER BY tu.canonical_id
+WITH tu.text_slug AS text_slug, count(*) AS total, collect({{unit: tu, usage_record: usage_record}})[0..3] AS top
 ORDER BY total DESC, text_slug LIMIT $texts
 UNWIND top AS x
-RETURN text_slug, total, x.unit.canonical_id AS canonical_id, x.use.text AS form, x.use.definition AS definition,
+RETURN text_slug, total, x.unit.canonical_id AS canonical_id, x.usage_record.text AS form, x.usage_record.definition AS definition,
        {excerpt_of('x.unit')} AS english, left(coalesce(x.unit.hebrew_text, ''), 200) AS hebrew
 """
 TERM_SCAN = 2000           # a common term has many thousands of uses; read a bounded sample
