@@ -33,6 +33,9 @@ Text ──BELONGS_TO── TextUnit ──IN_UNIT── SemanticUnit ──(vec
   The entity tools return the 11 ordinary types by default. `citation`, `language_token`
   and `argument` nodes have an empty `name`, so the tools leave them out unless a caller
   lists them in `entity_types`. Merged-away duplicates (`merged_into` set) are always skipped.
+  So are entities that lived only on removed copies of a text (`repair_quarantine` set).
+- **Study layer** — `Argument`, `Citation` and `Term` nodes: the arguments a passage makes, the
+  sources it quotes, and the Hebrew and Aramaic terms it uses. See "The study layer" below.
 - **Concept layer** — `CanonicalConcept`s: ~17,600 deduplicated ideas synthesized across
   the whole corpus, linked by typed relationships and a prerequisite DAG.
 - **Map layer** — `Constellation`s and `Galaxy`s: thematic communities of concepts, the
@@ -52,6 +55,48 @@ Text ──BELONGS_TO── TextUnit ──IN_UNIT── SemanticUnit ──(vec
 | `Galaxy` | 11 | `galaxy_id`, `name`, `great_question`, `constellation_count`, `embedding` |
 | `Corridor` / `CorridorModule` | 1,037 / 131.7K | Learning sequences; `CorridorModule` carries `concept_name`, `anchor_quote`, `su_coverage`, `domain` |
 
+**The study layer**
+
+| Label | Key properties |
+| --- | --- |
+| `Argument` | `argument_id`, `summary`, `argument_type`, `hermeneutic_rule`, `premises`, `conclusion`, `attributed_to`, `canonical_id` (its first verse), `text_slug` |
+| `Citation` | `citation_id`, `target_reference`, `target_text_snippet`, `citation_type`, `citation_purpose`, `citation_formula`, `attribution_tier`, `canonical_id`, `text_slug` |
+| `Term` | `key` (no vowel points, medial letters, lower case), `surface_forms`, `definition`, `token_type`, `semantic_field`, `use_count`, `text_count` |
+| `SugyaPart` | `part_id`, `kind`, and the same discussion fields as `Sugya`; an extra discussion inside a sugya |
+
+| Type | From → To | Meaning |
+| --- | --- | --- |
+| `HAS_ARGUMENT {primary}` | TextUnit → Argument | The passage makes the argument |
+| `HAS_CITATION {primary}` | TextUnit → Citation | The passage quotes a source |
+| `CITES {rank, attribution_tier}` | Citation → TextUnit | The quoted passage, where it is known |
+| `USES_TERM {text, definition, primary}` | TextUnit → Term | The passage uses the term |
+| `PART_OF` | SugyaPart → Sugya | The part sits inside the sugya |
+| `LOCATED_IN` | SugyaPart → TextUnit | The verses of the part |
+
+An item that covers several verses links to each of them. `primary` marks its first verse, so filter
+on it to count each item once.
+
+**Marks to respect in your own Cypher.** The graph is repaired in steps, so a mark can be absent.
+`run_cypher` does not apply these rules for you. The other tools do.
+
+| Mark | On | What to do |
+| --- | --- | --- |
+| `merged_into` | `Entity` | Skip the node, or follow the id to the entity that replaced it |
+| `repair_quarantine` | `Entity`, `Text` | Skip it. The entity lived only on a removed copy of a text; the text has no passages |
+| `attribution_tier` | `Citation`, `CITES` | `A` exact, `B` probable, `F21R` and `F21C` corrected or confirmed by a second check |
+| `unverified` | `Entity`, `EXTRACTED_FROM`, `COVERS_ENTITY` | A list of the fields that did not pass a check. Do not present them as fact |
+| `conflict` | `Entity` | A list of the fields whose value differs between passages. Read the `EXTRACTED_FROM` link |
+| `review_status = 'needs_review'` | `CorridorModule` | Skip the study step until a person has reviewed it |
+| `former_canonical_id` | `TextUnit` | The id the passage had before it moved to the right book. Old links use it |
+| `misfiled_book`, `twin_canonical_id` | `TextUnit` | Printed under the wrong book. Use the twin |
+| `misfiled_only` | `SemanticUnit` | Skip the group. It holds only passages printed under the wrong book |
+| `en_attribution`, `en_license_url` | `TextUnit` | Show this credit line with the English |
+
+Tension entities can carry both sides of a disagreement: `side_a`, `side_a_holders`, `side_b`,
+`side_b_holders`, `resolution` and `resolution_status`. The same fields on the `EXTRACTED_FROM` link
+hold what 1 passage says. A `Sugya` can carry `driving_question_hebrew` and `mishnah_reference`.
+Entity ids that contain `|text|` belong to 1 text, and the last part of the id is its slug.
+
 `entity_type` distribution (largest first): `teaching`, `interpretive_claim`, `tension`,
 `theme`, `concept`, `question`, `language_token`, `citation`, `object`, `person`, `value`,
 `argument`, `collective`, `place`. The entity layer is **LLM-extracted at scale** — rich and
@@ -60,9 +105,8 @@ useful (the live app uses it), but per-passage and not curated to the same bar a
 
 ## Relationship types — the COMPLETE list
 
-These are **all 34 relationship types in the live graph**, enumerated directly from Neo4j
-(`CALL db.relationshipTypes()`) with counts, on 2026-06. If a relationship isn't in this table,
-it isn't in the graph. (`RELATED` exists with 0 rows — deterministic scaffolding, cleared after
+These are the 34 relationship types of the 2026-06 graph, enumerated directly from Neo4j
+(`CALL db.relationshipTypes()`) with counts. The study layer above is newer. (`RELATED` exists with 0 rows — deterministic scaffolding, cleared after
 the concept DAG was built.)
 
 **Corpus structure**
@@ -145,7 +189,10 @@ model so vector search behaves exactly as it does in the live app.
 | Cross-book module refs (`COMMENTS_ON`/`REFERENCES`/`DERIVES_FROM`/`TRANSLATES`/`CODIFIES`/`DISCUSSES`) + anything else | `run_cypher` |
 | `Entity` + `MENTIONED_IN` | `get_entities_in_passage`, `search_entities` |
 | Entity↔Entity (`DEVELOPS`/`CONTRADICTS`/`EXEMPLIFIES`/`APPLIES_TO`/`CONTEXTUALIZES`/`EQUIVALENT`) | `get_related_entities` |
-| `Sugya` + `Move` (`LOCATED_IN`/`PART_OF`) | `get_talmudic_structure` |
+| `Argument` / `Citation` / tension entities | `get_arguments`, `get_quoted_sources`, `get_tensions` |
+| `CITES` | `get_quoting_passages` |
+| `Term` + `USES_TERM` | `search_terms` |
+| `Sugya` + `SugyaPart` + `Move` (`LOCATED_IN`/`PART_OF`) | `get_talmudic_structure` |
 | `CanonicalConcept` | `search_concepts`, `get_concept` |
 | `CANONICAL_REL` (typed) | `get_concept_neighborhood` |
 | `PREREQUISITE` DAG | `get_prerequisites` |

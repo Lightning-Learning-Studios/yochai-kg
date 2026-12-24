@@ -190,6 +190,43 @@ async def get_connections(reference: str, kinds: list[str] | None = None, limit:
 
 
 @mcp.tool()
+async def get_arguments(reference: str, limit: int | None = None):
+    """The arguments made in a passage: summary, premises, conclusion, rule of
+    interpretation and named speaker. Pass a canonical id or an su_id. Machine-extracted
+    notes, not the words of the text."""
+    return await tools.get_arguments(reference, limit)
+
+
+@mcp.tool()
+async def get_quoted_sources(reference: str, limit: int | None = None):
+    """The sources a passage quotes, with the quoted words and the purpose. Only
+    quotations that passed a check against the source are returned; `probable` marks the
+    less certain ones. target_id is the quoted passage, where it is known."""
+    return await tools.get_quoted_sources(reference, limit)
+
+
+@mcp.tool()
+async def get_quoting_passages(reference: str, limit: int | None = None):
+    """Passages from other places that quote this passage, spread over different texts,
+    with the purpose of each quotation. Empty while the graph has no CITES links."""
+    return await tools.get_quoting_passages(reference, limit)
+
+
+@mcp.tool()
+async def get_tensions(reference: str, limit: int | None = None):
+    """The disagreements recorded in a passage: the 2 sides, who holds each one, and
+    whether it is resolved. The sides are absent where the graph does not have them."""
+    return await tools.get_tensions(reference, limit)
+
+
+@mcp.tool()
+async def search_terms(term: str, limit: int | None = None):
+    """Look up 1 Hebrew or Aramaic term: meaning, written forms, how often it is used,
+    and passages that use it. Vowel points are not needed; prefix letters are part of a term."""
+    return await tools.search_terms(term, limit)
+
+
+@mcp.tool()
 async def run_cypher(query: str, params: dict | None = None, limit: int | None = None):
     """Run your OWN read-only Cypher and traverse the graph freely — the raw doorway.
     Send one read query that ends in RETURN, with optional $parameters. Name each

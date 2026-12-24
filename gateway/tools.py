@@ -14,7 +14,7 @@ from typing import Any
 
 from neo4j.exceptions import DriverError, Neo4jError
 
-from . import config
+from . import config, restored
 from . import cypher_guard as guard
 from .embeddings import embed_query
 from .neo4j_client import EXPLAIN_PREFIX, explain, read, read_capped, read_with_vector
@@ -66,7 +66,18 @@ def _passage(row: dict[str, Any]) -> dict[str, Any]:
         "anchor": row.get("first_anchor_id"),
         "deep_link": _deep_link(row.get("first_anchor_id")),
         "similarity": round(row["similarity"], 4) if row.get("similarity") is not None else None,
+        **_licence(row.get("english_licences")),
     }
+
+
+def _licence(units: list[dict[str, Any]] | None) -> dict[str, Any]:
+    """Credit lines that the licence of an English translation requires. Absent when none is required."""
+    lines: list[str] = []
+    for u in units or []:
+        line = " ".join(x for x in ((u.get("credit") or "").strip(), u.get("url")) if x)
+        if u.get("credit") and line not in lines:
+            lines.append(line)
+    return {"english_credit": lines} if lines else {}
 
 
 # Many SemanticUnits have a blank english_text/hebrew_text PROPERTY even though the
@@ -83,7 +94,9 @@ _SU_FIELDS = """
        su.daf_label AS daf_label,
        su.first_anchor_id AS first_anchor_id, su.last_anchor_id AS last_anchor_id,
        su.text_slug AS text_slug, su.genre AS genre, su.era AS era,
-       t.title AS text_title, t.author AS text_author
+       t.title AS text_title, t.author AS text_author,
+       [(vtu:TextUnit)-[:IN_UNIT]->(su) WHERE vtu.en_attribution IS NOT NULL
+        | {credit: vtu.en_attribution, url: vtu.en_license_url}] AS english_licences
 """
 
 
@@ -98,7 +111,7 @@ async def search_corpus(query: str, text_filter: str | None = None, limit: int |
         cypher = f"""
         MATCH (su:SemanticUnit)-[:BELONGS_TO]->(t:Text)
         WHERE toLower(su.text_slug) = toLower($slug) AND su.embedding IS NOT NULL
-          AND coalesce(su.first_anchor_id,'') <> ''
+          AND coalesce(su.first_anchor_id,'') <> '' AND {restored.well_filed_group("su")}
         WITH su, t, vector.similarity.cosine(su.embedding, $embedding) AS similarity
         WHERE similarity > $threshold
         RETURN {_SU_FIELDS}, similarity
@@ -111,6 +124,7 @@ async def search_corpus(query: str, text_filter: str | None = None, limit: int |
         CALL db.index.vector.queryNodes('semantic_unit_embeddings', $pool, $embedding)
         YIELD node AS su, score AS similarity
         WHERE similarity > $threshold AND coalesce(su.first_anchor_id,'') <> ''
+          AND {restored.well_filed_group("su")}
         MATCH (su)-[:BELONGS_TO]->(t:Text)
         RETURN {_SU_FIELDS}, similarity
         ORDER BY similarity DESC LIMIT $n
@@ -120,24 +134,49 @@ async def search_corpus(query: str, text_filter: str | None = None, limit: int |
     return {"query": query, "text_filter": text_filter, "count": len(rows), "passages": [_passage(r) for r in rows]}
 
 
+async def _unit_ids(reference: str, cap: int = restored.MAX_VERSES) -> list[str]:
+    """TextUnit ids for a passage id, an id the passage had before it moved, or a semantic unit id."""
+    ref = reference.strip().replace(" ", "_").replace(":", "_")
+    for cid in dict.fromkeys((ref, ref.lower())):
+        rows = await read("MATCH (tu:TextUnit {canonical_id: $cid}) RETURN tu.canonical_id AS id, "
+                          "tu.twin_canonical_id AS twin", {"cid": cid})
+        if rows:
+            return [rows[0].get("twin") or rows[0]["id"]]
+    rows = await read("MATCH (su:SemanticUnit {su_id: $su})<-[:IN_UNIT]-(tu:TextUnit) "
+                      "RETURN tu.canonical_id AS id LIMIT 400", {"su": reference.strip()})
+    if not rows:
+        rows = await read("MATCH (tu:TextUnit {former_canonical_id: $cid}) RETURN tu.canonical_id AS id LIMIT 400",
+                          {"cid": ref.lower()})
+    return sorted((r["id"] for r in rows), key=restored.natural)[:cap]
+
+
 async def lookup_passage(reference: str) -> dict[str, Any]:
     """Resolve an exact passage by slug-style reference (e.g. 'bereishit 1:1',
     'bavli-berakhot_5_1'). English book-name resolution (e.g. 'Genesis 1:1') is a
     planned enhancement; for now pass the slug or canonical id."""
     ref = reference.strip()
     canonical_id = ref.replace(" ", "_").replace(":", "_").lower()
-    cypher = """
-    MATCH (tu:TextUnit)
-    WHERE toLower(tu.canonical_id) = $cid
+    fields = """
     OPTIONAL MATCH (tu)-[:IN_UNIT]->(su:SemanticUnit)
     MATCH (tu)-[:BELONGS_TO]->(t:Text)
     RETURN tu.canonical_id AS canonical_id, tu.english_text AS english_text,
            tu.hebrew_text AS hebrew_text, tu.text_slug AS text_slug,
            t.title AS text_title, t.author AS text_author,
-           su.su_id AS su_id, su.canonical_ref AS canonical_ref
-    LIMIT 1
+           su.su_id AS su_id, su.canonical_ref AS canonical_ref, tu.twin_canonical_id AS twin,
+           tu.en_attribution AS en_attribution, tu.en_license_url AS en_license_url
+    ORDER BY canonical_id, su_id LIMIT 1
     """
-    rows = await read(cypher, {"cid": canonical_id})
+    exact = f"MATCH (tu:TextUnit {{canonical_id: $cid}}) {fields}"
+    rows = await read(exact, {"cid": canonical_id})
+    moved = False
+    if rows and rows[0].get("twin"):            # printed under the wrong book: answer with its twin
+        twin = await read(exact, {"cid": rows[0]["twin"]})
+        rows, moved = (twin, True) if twin else (rows, False)
+    if not rows:
+        # Both conditions read every passage on a graph with no index on them, so 1 pass covers both.
+        rows = await read("MATCH (tu:TextUnit) WHERE tu.former_canonical_id = $cid "
+                          f"OR toLower(tu.canonical_id) = $cid {fields}", {"cid": canonical_id})
+        moved = bool(rows) and rows[0]["canonical_id"].lower() != canonical_id
     if not rows:
         return {"reference": reference, "found": False, "hint": "Pass a slug-style ref like 'bereishit_1_1' or 'bavli-berakhot_5_1'."}
     r = rows[0]
@@ -148,6 +187,8 @@ async def lookup_passage(reference: str) -> dict[str, Any]:
         "reference_label": r.get("canonical_ref"),
         "hebrew": r["hebrew_text"], "english": r["english_text"],
         "deep_link": _deep_link(r["canonical_id"]),
+        **_licence([{"credit": r.get("en_attribution"), "url": r.get("en_license_url")}]),
+        **({"moved_from": canonical_id} if moved else {}),
     }
 
 
@@ -258,19 +299,23 @@ async def get_commentaries_on(reference: str, limit: int | None = None) -> dict[
     'bavli-berakhot') or a canonical id (e.g. 'bavli-berakhot_5_1')."""
     n = config.clamp_limit(limit)
     ref = reference.strip().lower()
-    cypher = """
-    MATCH (comm:TextUnit)-[r:CONNECTS_TO {kind:'comments_on'}]->(b:TextUnit)
-    WHERE toLower(r.base_text_slug) = $ref OR toLower(b.canonical_id) = $ref OR toLower(b.text_slug) = $ref
+    cypher = f"""
+    MATCH (comm:TextUnit)-[r:CONNECTS_TO {{kind:'comments_on'}}]->(b:TextUnit)
+    WHERE (toLower(r.base_text_slug) = $ref OR toLower(b.canonical_id) = $ref OR toLower(b.text_slug) = $ref
+           OR b.former_canonical_id = $ref)
+      AND {restored.well_filed_unit("comm")}
     MATCH (comm)-[:BELONGS_TO]->(t:Text)
     RETURN DISTINCT comm.canonical_id AS canonical_id, comm.text_slug AS commentator_slug,
            t.title AS commentator_title, t.author AS author,
            comm.english_text AS english, comm.hebrew_text AS hebrew,
-           b.canonical_id AS base_canonical_id
+           b.canonical_id AS base_canonical_id,
+           comm.en_attribution AS en_attribution, comm.en_license_url AS en_license_url
     LIMIT $n
     """
     rows = await read(cypher, {"ref": ref, "n": n})
     for r in rows:
         r["deep_link"] = _deep_link(r["canonical_id"])
+        r.update(_licence([{"credit": r.pop("en_attribution", None), "url": r.pop("en_license_url", None)}]))
     return {"reference": reference, "count": len(rows), "commentaries": rows}
 
 
@@ -293,7 +338,8 @@ async def get_entities_in_passage(
 async def list_texts(genre: str | None = None, limit: int | None = None) -> dict[str, Any]:
     """List corpus texts (optionally filtered by genre)."""
     n = config.clamp_limit(limit)
-    where = "WHERE t.genre = $genre" if genre else ""
+    # A text with the repair_quarantine mark has no passages, because its copy was removed.
+    where = "WHERE t.repair_quarantine IS NULL" + (" AND t.genre = $genre" if genre else "")
     rows = await read(
         f"MATCH (t:Text) {where} RETURN t.slug AS slug, t.title AS title, t.genre AS genre, "
         "t.era AS era, t.author AS author ORDER BY t.title LIMIT $n", {"genre": genre, "n": n})
@@ -335,10 +381,12 @@ def resolve_entity_types(entity_types: list[str] | None) -> list[str]:
 
 def _entity_filter(var: str) -> str:
     """Cypher predicate shared by the entity tools. Needs $entity_types and
-    $require_name. Merged-away duplicates are always skipped; nameless rows are
+    $require_name. Merged-away duplicates are always skipped, and so are entities
+    that lived only on removed copies of a text (repair_quarantine). Nameless rows are
     skipped unless the caller opted in to specific types."""
     return (
         f"{var}.entity_type IN $entity_types AND {var}.merged_into IS NULL "
+        f"AND {var}.repair_quarantine IS NULL "
         f"AND (NOT $require_name OR coalesce({var}.name, '') <> '')"
     )
 
@@ -348,6 +396,11 @@ def _entity_params(entity_types: list[str] | None) -> dict[str, Any]:
         "entity_types": resolve_entity_types(entity_types),
         "require_name": not any(str(t or "").strip() for t in (entity_types or [])),
     }
+
+
+_ENTITY_FIELDS = """e.entity_id AS entity_id, e.name AS name, e.name_hebrew AS name_hebrew,
+               e.entity_type AS entity_type, e.description AS description,
+               e.domain AS domain, e.text_slug AS text_slug"""
 
 
 async def search_entities(
@@ -369,15 +422,31 @@ async def search_entities(
     async def _run(q: str):
         # Bound property reads on common words. Highly selective filters
         # can return fewer than n hits from this candidate pool.
+        # One name can have an entity in each of hundreds of texts, all with the same
+        # score. Keep 1 row for each name and type, the shared entity before the
+        # entities of single texts, so repeats do not fill the answer.
         cypher = f"""
         CALL db.index.fulltext.queryNodes('entity_name_fulltext', $q, {{limit: $pool}}) YIELD node AS e, score
         WHERE {_entity_filter('e')}
-        RETURN e.entity_id AS entity_id, e.name AS name, e.name_hebrew AS name_hebrew,
-               e.entity_type AS entity_type, e.description AS description,
-               e.domain AS domain, e.text_slug AS text_slug, score
+        WITH e, score
+        ORDER BY e.entity_id CONTAINS '|text|', score DESC, coalesce(e.text_count, 0) DESC, e.entity_id
+        WITH CASE WHEN coalesce(e.name, '') = '' THEN e.entity_id ELSE toLower(e.name) END AS same_name,
+             e.entity_type AS same_type, collect(e)[0] AS e, max(score) AS score, count(*) AS same
+        RETURN {_ENTITY_FIELDS}, score, same - 1 AS more_with_this_name
         ORDER BY score DESC, entity_id LIMIT $n
         """
         return await read(cypher, {"q": q, "n": n, "pool": max(300, 10 * n), **params})
+
+    async def _shared() -> list[dict[str, Any]]:
+        # Ids of shared entities are "<name>|<type>". Read them directly, because hundreds
+        # of entities with the same name can push the shared one out of the pool above.
+        name = " ".join(query.lower().split())
+        return await read(
+            "MATCH (e0:Entity) WHERE e0.entity_id IN $ids "
+            "OPTIONAL MATCH (hub:Entity {entity_id: e0.merged_into}) "
+            f"WITH DISTINCT coalesce(hub, e0) AS e WHERE {_entity_filter('e')} "
+            f"RETURN {_ENTITY_FIELDS}, null AS score ORDER BY entity_id LIMIT $n",
+            {"ids": [f"{name}|{t}" for t in params["entity_types"]], "n": n, **params})
 
     # Require ALL terms first (precise name match, e.g. "Rabbi Akiva" → Rabbi Akiva,
     # not any "Rabbi …"); fall back to OR if that's too strict to return anything.
@@ -386,6 +455,13 @@ async def search_entities(
         rows = await _run(" AND ".join(words))
     if not rows:
         rows = await _run(" ".join(words) or query)
+    top = max((r.get("score") or 0 for r in rows), default=None)
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+    for r in [*({**s, "score": top} for s in await _shared()), *rows]:
+        if "|text|" in r["entity_id"]:          # the id of a single-text entity names its text
+            r["text_slug"] = r.get("text_slug") or r["entity_id"].rsplit("|", 1)[1]
+        merged.setdefault(((r.get("name") or r["entity_id"]).lower(), r.get("entity_type") or ""), r)
+    rows = list(merged.values())[:n]
     return {"query": query, "entity_type": entity_type, "count": len(rows), "entities": rows}
 
 
@@ -402,7 +478,11 @@ async def get_related_entities(
     cypher = f"""
     MATCH (e0:Entity {{entity_id: $id}})
     OPTIONAL MATCH (s:Entity {{entity_id: e0.merged_into}})
-    WITH coalesce(s, e0) AS e
+    WITH coalesce(s, e0) AS e1
+    OPTIONAL MATCH (s2:Entity {{entity_id: e1.merged_into}})
+    WITH coalesce(s2, e1) AS e2
+    OPTIONAL MATCH (s3:Entity {{entity_id: e2.merged_into}})
+    WITH coalesce(s3, e2) AS e
     MATCH (e)-[r:DEVELOPS|CONTRADICTS|EXEMPLIFIES|APPLIES_TO|CONTEXTUALIZES|EQUIVALENT]-(o:Entity)
     WHERE ($rel_types IS NULL OR type(r) IN $rel_types)
       AND {_entity_filter('o')}
@@ -419,21 +499,39 @@ async def get_talmudic_structure(reference: str) -> dict[str, Any]:
     type) and the ordered dialectical moves (question/answer/objection/proof, speaker,
     stratum). Pass a sugya_id or a TextUnit canonical_id (e.g. 'bavli-arakhin_3_1')."""
     ref = reference.strip()
-    sugya = await read(
-        "MATCH (s:Sugya) WHERE s.sugya_id = $ref OR toLower(s.canonical_reference) = toLower($ref) "
-        "OR EXISTS { (s)-[:LOCATED_IN]->(:TextUnit {canonical_id: $ref}) } "
-        "RETURN s.sugya_id AS sugya_id, s.text_slug AS text_slug, s.canonical_reference AS canonical_reference, "
-        "s.sugya_type AS sugya_type, s.driving_question AS driving_question, "
-        "s.conclusion_status AS conclusion_status, s.maskana AS maskana LIMIT 1", {"ref": ref})
-    if not sugya:
+    found = await restored.discussions(read, sugya_id=ref)
+    if not found:
+        found = await restored.discussions(read, reference=ref)
+    if not found:
+        found = await restored.discussions(read, verses=await _unit_ids(ref))
+    if not found:
         return {"reference": reference, "found": False, "hint": "Pass a sugya_id or a Talmud TextUnit canonical_id like 'bavli-berakhot_5_1'."}
-    sid = sugya[0]["sugya_id"]
-    moves = await read(
-        "MATCH (m:Move)-[:PART_OF]->(s:Sugya {sugya_id: $sid}) "
-        "RETURN m.sequence AS sequence, m.move_type AS move_type, m.marker AS marker, "
-        "m.marker_translation AS marker_translation, m.speaker AS speaker, m.stratum AS stratum, "
-        "m.content_summary AS content_summary ORDER BY m.sequence", {"sid": sid})
-    return {"reference": reference, "found": True, "sugya": sugya[0], "move_count": len(moves), "moves": moves}
+    main = found[0]
+    inside = [d for d in found[1:] if d["part_of"] == main["id"]]
+    out = {"reference": reference, "found": True, "sugya": _sugya(main),
+           "move_count": len(main["moves"]), "moves": _moves(main)}
+    if inside:
+        out["discussions_inside"] = [{**_sugya(d), "moves": _moves(d)} for d in inside]
+    others = [d["id"] for d in found if d["part_of"] is None and d is not main]
+    if others:
+        out["other_sugyot"] = others
+    return out
+
+
+def _sugya(d: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "sugya_id": d["id"], "text_slug": d.get("text_slug"), "canonical_reference": d.get("reference"),
+        "sugya_type": d.get("kind"), "driving_question": d.get("driving_question"),
+        "driving_question_hebrew": d.get("driving_question_hebrew"), "mishnah_reference": d.get("mishnah_reference"),
+        "conclusion_status": d.get("conclusion_status"), "maskana": d.get("conclusion"),
+        **({"closing_line": d["closing_line"]} if d.get("closing_line") else {}),
+    }
+
+
+def _moves(d: dict[str, Any]) -> list[dict[str, Any]]:
+    return [{"sequence": m.get("step"), "move_type": m.get("move"), "marker": m.get("marker"),
+             "marker_translation": m.get("marker_translation"), "speaker": m.get("speaker"),
+             "stratum": m.get("layer"), "content_summary": m.get("summary")} for m in d["moves"]]
 
 
 async def get_corridors_for_text(text_slug: str, limit: int | None = None) -> dict[str, Any]:
@@ -448,10 +546,12 @@ async def get_corridors_for_text(text_slug: str, limit: int | None = None) -> di
 
 async def get_corridor(corridor_id: str, limit: int | None = None) -> dict[str, Any]:
     """A corridor's ordered learning modules (concept, domain, anchor quote). Modules
-    are sequenced by module_number and linked LEADS_TO in study order."""
+    are sequenced by module_number and linked LEADS_TO in study order. Modules that wait
+    for review are left out, so a number can be missing."""
     n = max(config.clamp_limit(limit), config.MAX_LIMIT)
     rows = await read(
         "MATCH (c:Corridor {corridor_id: $id})-[:HAS_MODULE]->(m:CorridorModule) "
+        f"WHERE {restored.reviewed('m')} "
         "RETURN m.module_id AS module_id, m.module_number AS module_number, m.concept_name AS concept_name, "
         "m.domain AS domain, m.anchor_quote AS anchor_quote, m.anchor_id AS anchor_id, m.stance AS stance "
         "ORDER BY m.module_number LIMIT $n", {"id": corridor_id, "n": n})
@@ -467,7 +567,7 @@ async def get_concept_sources(canonical_id: str, limit: int | None = None) -> di
     rows = await read(
         f"""
         MATCH (c:CanonicalConcept {{canonical_id: $id}})<-[:INSTANCE_OF]-(m:CorridorModule)-[:COVERS]->(su:SemanticUnit)
-        WHERE coalesce(su.first_anchor_id,'') <> ''
+        WHERE coalesce(su.first_anchor_id,'') <> '' AND {restored.reviewed("m")} AND {restored.well_filed_group("su")}
         MATCH (su)-[:BELONGS_TO]->(t:Text)
         WITH DISTINCT su, t
         RETURN {_SU_FIELDS}, null AS similarity
@@ -497,9 +597,10 @@ async def get_connections(reference: str, kinds: list[str] | None = None, limit:
     ('bavli-berakhot_5_1') or a text slug; optionally filter by kinds."""
     n = config.clamp_limit(limit)
     ref = reference.strip().lower()
-    cypher = """
+    cypher = f"""
     MATCH (a:TextUnit)-[r:CONNECTS_TO]-(b:TextUnit)
-    WHERE toLower(a.canonical_id) = $ref OR toLower(a.text_slug) = $ref
+    WHERE (toLower(a.canonical_id) = $ref OR toLower(a.text_slug) = $ref OR a.former_canonical_id = $ref)
+      AND {restored.well_filed_unit("b")}
     WITH a, r, b, coalesce(r.kind, r.link_type, 'related') AS kind
     WHERE $kinds IS NULL OR kind IN $kinds
     MATCH (b)-[:BELONGS_TO]->(t:Text)
@@ -512,6 +613,61 @@ async def get_connections(reference: str, kinds: list[str] | None = None, limit:
     for row in rows:
         row["deep_link"] = _deep_link(row.get("target_id"))
     return {"reference": reference, "count": len(rows), "connections": rows}
+
+
+# ---------------------------------------------------------------------------
+# The detailed study layer: arguments, quoted sources, terms and tensions.
+# ---------------------------------------------------------------------------
+
+_NO_PASSAGE = ("No passage has this id. Pass a canonical id such as 'bavli-berakhot_5_1', or an su_id "
+               "from search_corpus.")
+
+
+def _linked(rows: list[dict[str, Any]], of: str = "passage_id") -> list[dict[str, Any]]:
+    return [{**r, "deep_link": _deep_link(r.get(of))} for r in rows]
+
+
+async def _on_passage(reference: str, name: str, load, limit: int | None) -> dict[str, Any]:
+    ids = await _unit_ids(reference)
+    if not ids:
+        return {"reference": reference, "found": False, "hint": _NO_PASSAGE}
+    rows = _linked(await load(read, ids, config.clamp_limit(limit)))
+    return {"reference": reference, "found": True, "passage_ids": ids, "count": len(rows), name: rows}
+
+
+async def get_arguments(reference: str, limit: int | None = None) -> dict[str, Any]:
+    """The arguments made in a passage: summary, premises, conclusion, rule, speaker."""
+    return await _on_passage(reference, "arguments", restored.arguments, limit)
+
+
+async def get_quoted_sources(reference: str, limit: int | None = None) -> dict[str, Any]:
+    """The sources a passage quotes, checked against the cited text."""
+    return await _on_passage(reference, "sources", restored.quoted_sources, limit)
+
+
+async def get_tensions(reference: str, limit: int | None = None) -> dict[str, Any]:
+    """The disagreements in a passage, with both sides where the graph has them."""
+    return await _on_passage(reference, "tensions", restored.tensions, limit)
+
+
+async def get_quoting_passages(reference: str, limit: int | None = None) -> dict[str, Any]:
+    """Later passages that quote this passage."""
+    ids = await _unit_ids(reference)
+    if not ids:
+        return {"reference": reference, "found": False, "hint": _NO_PASSAGE}
+    rows, total = await restored.quoting_passages(read, ids, config.clamp_limit(limit))
+    return {"reference": reference, "found": True, "passage_ids": ids, "total": total, "count": len(rows),
+            "passages": _linked(rows, "canonical_id")}
+
+
+async def search_terms(term: str, limit: int | None = None) -> dict[str, Any]:
+    """A Hebrew or Aramaic term: meaning, forms, and passages that use it."""
+    found, uses, near = await restored.term(read, term, config.clamp_limit(limit))
+    if not found:
+        return {"query": term, "found": False, "close_terms": near,
+                "hint": "Pass 1 Hebrew or Aramaic term of 3 letters or more. Prefix letters are part of the term."}
+    return {"query": term, "found": True, **found, "count": len(uses), "passages": _linked(uses, "canonical_id"),
+            "close_terms": near}
 
 
 _SLOTS: tuple[asyncio.AbstractEventLoop, asyncio.Semaphore] | None = None

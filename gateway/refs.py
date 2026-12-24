@@ -123,7 +123,7 @@ _TRACTATE_VARIANTS: dict[str, tuple[str, ...]] = {
 _FILLER = re.compile(
     r"\b(talmud|bavli|babylonian|tractate|masechet|masekhet|maseches|the|book\s+of|sefer|parashat|parshat)\b", re.IGNORECASE
 )
-_SLUG_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:_\d+){1,3}$")
+_SLUG_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:_[a-z0-9]+(?:-[a-z0-9]+)*){0,7}_\d+$")
 _DAF_LINE = re.compile(r"(?:\bdaf\s*)?(\d{1,3})\s*([ab])\s*[:.]\s*(\d{1,3})\s*$", re.IGNORECASE)
 _DAF = re.compile(r"(?:\bdaf\s*)?(\d{1,3})\s*([ab])(?:\s*-\s*(?:(\d{1,3})\s*)?([ab]))?\s*$", re.IGNORECASE)
 _CH_V = re.compile(r"(\d{1,3})\s*[:.,]\s*(\d{1,3})(?:\s*[:.]\s*(\d{1,3}))?(?:\s*-\s*(\d{1,3}))?\s*$")

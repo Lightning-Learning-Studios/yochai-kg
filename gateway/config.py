@@ -92,4 +92,7 @@ OPEN_MAX_BODY_BYTES = int(os.getenv("OPEN_MAX_BODY_BYTES", "65536"))
 OPENAI_APPS_CHALLENGE = os.getenv("OPENAI_APPS_CHALLENGE", "")
 # Bearer token for the /stats page. The page is off when this is empty.
 OPEN_STATS_TOKEN = os.getenv("OPEN_STATS_TOKEN", "")
+# The tools for arguments, quoted sources, terms and tensions. Off by default: the assistant
+# directories review the exact tool list, so turn it on when a new review can start.
+OPEN_STUDY_TOOLS = os.getenv("OPEN_STUDY_TOOLS", "false").lower() in {"1", "true", "yes"}
 OPEN_PUBLIC_URL = os.getenv("OPEN_PUBLIC_URL", "").rstrip("/")

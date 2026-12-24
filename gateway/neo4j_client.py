@@ -18,6 +18,9 @@ from . import config
 from .cypher_guard import check_text
 
 logger = logging.getLogger(__name__)
+# The tools also read labels and properties that an older graph does not have. The answer is then
+# empty, which is correct, so the database's "unknown name" notices are not logged for each query.
+logging.getLogger("neo4j.notifications").setLevel(logging.ERROR)
 
 _driver: AsyncDriver | None = None
 

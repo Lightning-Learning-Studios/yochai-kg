@@ -70,9 +70,16 @@ The address is permanent once a directory lists the plugin. Do not submit with a
 | `OPEN_MIN_SCORE` | No | 0.76 | The lowest similarity a search result may have |
 | `OPEN_CACHE_SECONDS` | No | 900 | How long a result is remembered |
 | `OPENAI_APPS_CHALLENGE` | For ChatGPT | empty | The domain verification token from the OpenAI platform |
+| `OPEN_STUDY_TOOLS` | No | false | Turns on the 5 tools for arguments, quoted sources, terms and tensions |
 | `OPEN_STATS_TOKEN` | No | empty | Turns on the `/stats` page for a caller that sends this token |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | No | empty | Saves daily usage counts. Needs `migrations/003_open_usage.sql`. |
 | `YOCHAI_APP_URL` | No | `https://www.yochai.wiki` | The site that passage links open |
+
+The assistant directories review the exact tool list. So the 5 study tools are off by default. To publish them:
+
+1. Wait until a new directory review can start.
+2. Test them on the test server with `OPEN_STUDY_TOOLS=true`.
+3. In 1 pull request, make `true` the default in `gateway/config.py`, add the tools to the lists in `tests/test_open_server.py` and `pipeline`, and run `python scripts/sync_plugin_docs.py`.
 
 Claude and ChatGPT send requests from shared addresses on behalf of many people. For this reason the limits per address are high. The limit on database queries at one time is the real protection for the Yochai app.
 
