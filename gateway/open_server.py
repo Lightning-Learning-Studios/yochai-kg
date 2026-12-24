@@ -334,6 +334,7 @@ def _skill_record(skill, base: str) -> dict[str, Any]:
     return {
         "name": skill.name,
         "kind": skill.kind,
+        **({"source_method_id": skill.source_method_id} if skill.source_method_id else {}),
         "description": skill.description,
         "author": skill.author or None,
         "licence": skill.licence or None,
