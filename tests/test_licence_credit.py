@@ -48,3 +48,17 @@ def test_exact_passage_rows_carry_their_credit():
     assert passage.translation_source == f"{ATT} License text: {URL}"
     plain = T._tu_passage(dict(row, en_attribution=None), catalog, [100000])
     assert plain.translation_source.startswith("English from the Sefaria library")
+
+
+def test_short_credit_must_match_whole_words():
+    assert T.licence_credits("A broadened road.", [{"en": "road", "att": "Road"}]) == ["Road"]
+    assert T.licence_credits("A broadened path.", [{"en": "road", "att": "Road"}]) == []
+    assert T.licence_credits("A roadside.", [{"en": "road", "att": "Road"}]) == []
+
+
+def test_repeated_line_does_not_credit_an_unseen_unit():
+    units = [{"en": "A line.", "att": "First"}, {"en": "A line.", "att": "Second"}]
+    original = "A line. A line."
+    excerpt, _ = T._clip(original, [8])
+    assert T.licence_credits(excerpt, units, original=original) == ["First"]
+    assert T.licence_credits(original, units) == ["First", "Second"]

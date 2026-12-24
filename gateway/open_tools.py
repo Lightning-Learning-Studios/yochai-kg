@@ -91,14 +91,28 @@ def licence_credits(english: str | None, units: list[dict[str, Any]] | None, *,
     Each unit is {"att": credit line, "url": licence link, "en": the passage English}. Match against the
     text before clipping to distinguish translations. Include a credit only if the excerpt reaches
     the start of that passage. Off with GATEWAY_LICENCE_CREDITS=false."""
-    if not config.LICENCE_CREDITS or not english:
+    if not config.LICENCE_CREDITS or not english or not units:
         return []
     shown, out = _norm(english), []
     full = _norm(original) if original is not None else shown
-    for u in units or []:
+    # Search windows contain the ordered text, including units without credit.
+    # A later unit can repeat a visible line, so use its actual offset.
+    texts = [_norm(unit.get("en")) for unit in units]
+    ordered = full == " ".join(filter(None, texts))
+    offset = 0
+    for u, text in zip(units, texts, strict=True):
+        if not text:
+            continue
+        if ordered:
+            start = offset
+            offset += len(text) + 1
+        else:
+            # Concept hits supply only credited units. Match a word boundary
+            # at each end unless the 120-character prefix cuts a word.
+            suffix = " " if len(text) <= 120 else ""
+            start = f" {full} ".find(f" {text[:120]}{suffix}")
         att = (u.get("att") or "").strip()
-        head = _norm(u.get("en"))[:120]
-        if att and head and 0 <= full.find(head) < len(shown):
+        if att and 0 <= start < len(shown):
             line = f"{att} License text: {u['url']}" if u.get("url") else att
             if line not in out:
                 out.append(line)
