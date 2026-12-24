@@ -6,6 +6,12 @@ This repository is a gateway. Behind it sits a graph that weaves together more t
 
 It is a **chavruta** — a study partner — not a *posek*. Everything it returns is derived study material with a link back to the source. Verify against the primary text. ([Why this matters →](./docs/disclaimer.md))
 
+## Yochai Create
+
+The authenticated HTTP server also offers [8 tools for Yochai Create](docs/quickstart-mcp.md#yochai-create).
+With Create access, your agent can save private skills and submit a version for review after confirmation.
+The public server and the knowledge graph stay read-only.
+
 ### See it before you connect
 
 The fastest way to understand what's inside is to look at it. The **Atlas** is a live, interactive map of the graph — galaxies, constellations, and the concepts inside them — no login, no key:
@@ -29,7 +35,7 @@ Built by [Lightning Learning Studios](https://lightningstudios.ai), the team beh
 
 The graph runs on **a self-hosted Neo4j 5 Community server**. It is not a managed cloud database. The server is private. The only public way in is this gateway, which holds the database credentials so you never see them. The gateway itself uses only Neo4j's built-in vector and full-text indexes.
 
-All of it is reachable in two ways: **curated tools** for the common paths, and **`run_cypher`** — a raw, read-only Cypher doorway so your agent can **learn the graph and traverse it however it pleases**. The [schema](./docs/schema.md) documents every node label, relationship type, and property, so you're never limited to what we anticipated. You cannot edit the graph; neither can anyone else — the gateway is read-only by construction (writes refused, no DB credentials exposed).
+All of it is reachable in two ways: **curated tools** for the common paths, and **`run_cypher`** — a raw, read-only Cypher doorway so your agent can **learn the graph and traverse it however it pleases**. The [schema](./docs/schema.md) documents every node label, relationship type, and property, so you're never limited to what we anticipated. You cannot edit the graph; neither can anyone else — the graph connection is read-only by construction (writes refused, no DB credentials exposed).
 
 ---
 
@@ -153,7 +159,7 @@ The gateway is plain MCP over Streamable-HTTP. Wire it into any agent and you ha
 - Load a **skill** from [`/skills`](./skills/README.md) to get repeatable, high-quality output (a dvar torah, a source sheet, a research brief) instead of ad-hoc prompting.
 - Build product on top: study apps, source-sheet generators, research assistants, classroom tools.
 
-What you get: 19 curated tools plus `run_cypher` (20 in all), all read-only, bilingual results with citations and deep links, and a schema you can rely on. Start at [docs/quickstart-mcp.md](./docs/quickstart-mcp.md).
+The graph has 19 curated tools plus `run_cypher` (20 in all), all read-only, bilingual results with citations and deep links, and a schema you can rely on. Start at [docs/quickstart-mcp.md](./docs/quickstart-mcp.md).
 
 ---
 
@@ -173,7 +179,7 @@ Tell your agent *"load the source-sheet skill from yochai-kg and build me a shee
 
 ## The tools
 
-There are **19 curated tools plus `run_cypher` (20 in all)**, all read-only. The curated tools cover every layer — corpus and passages, the Sefaria/citation connection graph (`get_connections`), concepts, the thematic map, Talmudic structure, learning paths, and the extraction layer. **`run_cypher`** lets your agent run its own read-only Cypher and traverse the graph freely against the documented [schema](./docs/schema.md). So you can either use the curated tools or drive the raw graph yourself. See the annotated table in **[docs/quickstart-mcp.md](./docs/quickstart-mcp.md)** and the full coverage map in [docs/schema.md](./docs/schema.md). Every tool returns structured, bilingual results with citations and deep links back to the source.
+The graph has **19 curated tools plus `run_cypher` (20 in all)**, all read-only. The curated tools cover every layer — corpus and passages, the Sefaria/citation connection graph (`get_connections`), concepts, the thematic map, Talmudic structure, learning paths, and the extraction layer. **`run_cypher`** lets your agent run its own read-only Cypher and traverse the graph freely against the documented [schema](./docs/schema.md). So you can either use the curated tools or drive the raw graph yourself. See the annotated table in **[docs/quickstart-mcp.md](./docs/quickstart-mcp.md)** and the full coverage map in [docs/schema.md](./docs/schema.md). Every tool returns structured, bilingual results with citations and deep links back to the source.
 
 ## Run your own copy
 
