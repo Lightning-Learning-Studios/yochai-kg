@@ -169,14 +169,17 @@ async def lookup_passage(reference: str) -> dict[str, Any]:
     exact = f"MATCH (tu:TextUnit {{canonical_id: $cid}}) {fields}"
     rows = await read(exact, {"cid": canonical_id})
     moved = False
-    if rows and rows[0].get("twin"):            # printed under the wrong book: answer with its twin
-        twin = await read(exact, {"cid": rows[0]["twin"]})
-        rows, moved = (twin, True) if twin else (rows, False)
     if not rows:
         # Both conditions read every passage on a graph with no index on them, so 1 pass covers both.
         rows = await read("MATCH (tu:TextUnit) WHERE tu.former_canonical_id = $cid "
                           f"OR toLower(tu.canonical_id) = $cid {fields}", {"cid": canonical_id})
         moved = bool(rows) and rows[0]["canonical_id"].lower() != canonical_id
+    if rows and rows[0].get("twin"):
+        # Resolve both direct and former IDs without returning a misfiled copy.
+        rows = await read(exact, {"cid": rows[0]["twin"]})
+        if rows and rows[0].get("twin"):
+            rows = []
+        moved = True
     if not rows:
         return {"reference": reference, "found": False, "hint": "Pass a slug-style ref like 'bereishit_1_1' or 'bavli-berakhot_5_1'."}
     r = rows[0]

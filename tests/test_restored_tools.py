@@ -246,3 +246,39 @@ async def test_quoting_passages_spread_over_texts(monkeypatch, catalog):
     data = await open_restored.get_quoting_passages("Genesis 1:1")
     assert [p.id for p in data.passages] == ["bavli-gittin_3_9", NEW["canonical_id"], "bavli-gittin_3_10"]
     assert data.total == 6 and data.passages[0].probable and data.passages[0].excerpt == "עברית"
+
+
+@pytest.mark.parametrize("asked, old, target", [
+    (OLD_ID, OLD_ID, NEW["canonical_id"]),
+    ("Akeidat Yitzchak on Leviticus 17:1:16", OLD_ID, NEW["canonical_id"]),
+    ("Akeidat Yitzchak on Leviticus 17:1", OLD_ID.rsplit("_", 1)[0], NEW["canonical_id"].rsplit("_", 1)[0]),
+])
+async def test_exact_references_use_the_twin_and_its_credit(monkeypatch, catalog, asked, old, target):
+    wrong = {**NEW, "canonical_id": old, "text_slug": old.split("_")[0], "twin": target}
+    right = {**NEW, "canonical_id": target, "en_attribution": "English by A. License: CC BY."}
+    on_open(monkeypatch, ("canonical_id: $id", lambda p: [wrong] if p["id"] == old else [right]))
+    result = await T.get_passage(asked)
+    assert result.segments[0].id == target
+    assert result.translation_source == right["en_attribution"]
+    assert result.text_title == "Akeidat Yitzchak on Genesis"
+
+
+async def test_ranges_and_search_windows_exclude_misfiled_units(monkeypatch, catalog):
+    async def lanes(q, slug):
+        return [{"su_id": "s", "score": 0.99, "slug": "bereishit"}], [], [], True
+
+    graph = on_open(monkeypatch)
+    monkeypatch.setattr(T, "_lanes", lanes)
+    await T._units(catalog.parse("Genesis 1:1-3"))
+    await T.search_passages("misfiled test")
+    for clause in ("tu.canonical_id IN $ids", "su.su_id IN $ids"):
+        query = next(q for q, _ in graph.seen if clause in q)
+        assert "tu.misfiled_book IS NULL" in query
+
+
+async def test_missing_twin_never_returns_the_wrong_copy(monkeypatch, catalog):
+    wrong = {**NEW, "canonical_id": OLD_ID, "twin": NEW["canonical_id"]}
+    on_open(monkeypatch, ("canonical_id: $id", lambda p: [wrong] if p["id"] == OLD_ID else []))
+    assert await T._units(catalog.parse(OLD_ID)) == []
+    on_keyed(monkeypatch, ("canonical_id: $cid", lambda p: [wrong] if p["cid"] == OLD_ID else []))
+    assert not (await tools.lookup_passage(OLD_ID))["found"]

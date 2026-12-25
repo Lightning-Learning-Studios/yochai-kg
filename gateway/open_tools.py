@@ -298,25 +298,23 @@ async def _moved_units(ref: ParsedRef, cap: int) -> list[dict[str, Any]]:
 
 async def _units_here(ref: ParsedRef, cap: int) -> list[dict[str, Any]]:
     slug = ref.slug
-    if ref.kind == "id":
+    if ref.kind in ("id", "comment", "verse"):
+        cid = ref.canonical_id if ref.kind == "id" else f"{slug}_{ref.chapter}_{ref.verse}"
+        if ref.kind == "comment":
+            cid = f"{cid}_{ref.comment}"
         rows = await _read(f"MATCH (tu:TextUnit {{canonical_id: $id}}) RETURN {_TU_RETURN}, "
-                           "tu.twin_canonical_id AS twin", {"id": ref.canonical_id})
-        if rows and rows[0].get("twin"):        # printed under the wrong book: answer with its twin
-            twin = await _read(f"MATCH (tu:TextUnit {{canonical_id: $id}}) RETURN {_TU_RETURN}", {"id": rows[0]["twin"]})
-            return twin or rows
-        if rows:
+                           "tu.twin_canonical_id AS twin", {"id": cid})
+        if rows and rows[0].get("twin"):
+            # Never fall back to a known wrong citation if the twin is missing.
+            return await _read(f"MATCH (tu:TextUnit {{canonical_id: $id}}) WHERE {restored.well_filed_unit('tu')} "
+                               f"RETURN {_TU_RETURN}", {"id": rows[0]["twin"]})
+        if rows or ref.kind == "comment":
             return rows
-        return await _prefix(slug, f"{ref.canonical_id}_", cap)
-    if ref.kind == "comment":
-        cid = f"{slug}_{ref.chapter}_{ref.verse}_{ref.comment}"
-        return await _read(f"MATCH (tu:TextUnit {{canonical_id: $id}}) RETURN {_TU_RETURN}", {"id": cid})
-    if ref.kind == "verse":
-        cid = f"{slug}_{ref.chapter}_{ref.verse}"
-        rows = await _read(f"MATCH (tu:TextUnit {{canonical_id: $id}}) RETURN {_TU_RETURN}", {"id": cid})
-        return rows or await _prefix(slug, f"{cid}_", cap)   # a commentary holds several notes per verse
+        return await _prefix(slug, f"{cid}_", cap)
     if ref.kind == "range":
         ids = [f"{slug}_{ref.chapter}_{v}" for v in range(ref.verse, (ref.verse_end or ref.verse) + 1)]
-        rows = await _read(f"MATCH (tu:TextUnit) WHERE tu.canonical_id IN $ids RETURN {_TU_RETURN}", {"ids": ids})
+        rows = await _read(f"MATCH (tu:TextUnit) WHERE tu.canonical_id IN $ids "
+                           f"AND {restored.well_filed_unit('tu')} RETURN {_TU_RETURN}", {"ids": ids})
         return sorted(rows, key=lambda r: _natural(r["canonical_id"]))
     if ref.kind in ("chapter", "daf"):
         out: list[dict[str, Any]] = []
@@ -658,6 +656,7 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
             MATCH (su:SemanticUnit) WHERE su.su_id IN $ids
             MATCH (su)-[:BELONGS_TO]->(t:Text)
             OPTIONAL MATCH (tu:TextUnit)-[:IN_UNIT]->(su)
+            WITH su, t, tu WHERE tu.misfiled_book IS NULL
             WITH su, t, tu ORDER BY tu.chapter_index, tu.position_in_chapter
             WITH su, t, collect({id: tu.canonical_id, en: left(coalesce(tu.english_text, ''), 2400),
                                  he: left(coalesce(tu.hebrew_text, ''), 2400), src: tu.en_source,
