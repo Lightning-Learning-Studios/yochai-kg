@@ -77,10 +77,56 @@ def text_link(slug: str | None) -> str | None:
     return f"{config.APP_URL}/?{_tags()}&text={slug}" if slug else None
 
 
-def credit(en_source: str | None, english: str | None) -> str | None:
-    """Plain statement of where the English came from."""
+_CREDIT_WORD = re.compile(r"[^0-9a-z\u05d0-\u05ea]+")
+
+
+def _norm(text: str | None) -> str:
+    return _CREDIT_WORD.sub(" ", (text or "").lower()).strip()
+
+
+def licence_credits(english: str | None, units: list[dict[str, Any]] | None, *,
+                    original: str | None = None) -> list[str]:
+    """Credit lines for English that needs attribution (CC-BY and its family).
+
+    Each unit is {"att": credit line, "url": licence link, "en": the passage English}. Match against the
+    text before clipping to distinguish translations. Include a credit only if the excerpt reaches
+    the start of that passage. Off with GATEWAY_LICENCE_CREDITS=false."""
+    if not config.LICENCE_CREDITS or not english or not units:
+        return []
+    shown, out = _norm(english), []
+    full = _norm(original) if original is not None else shown
+    # Search windows contain the ordered text, including units without credit.
+    # A later unit can repeat a visible line, so use its actual offset.
+    texts = [_norm(unit.get("en")) for unit in units]
+    ordered = full == " ".join(filter(None, texts))
+    offset = 0
+    for u, text in zip(units, texts, strict=True):
+        if not text:
+            continue
+        if ordered:
+            start = offset
+            offset += len(text) + 1
+        else:
+            # Concept hits supply only credited units. Match a word boundary
+            # at each end unless the 120-character prefix cuts a word.
+            suffix = " " if len(text) <= 120 else ""
+            start = f" {full} ".find(f" {text[:120]}{suffix}")
+        att = (u.get("att") or "").strip()
+        if att and 0 <= start < len(shown):
+            line = f"{att} License text: {u['url']}" if u.get("url") else att
+            if line not in out:
+                out.append(line)
+    return out
+
+
+def credit(en_source: str | None, english: str | None, units: list[dict[str, Any]] | None = None,
+           *, original: str | None = None) -> str | None:
+    """Plain statement of where the English came from, with any licence credit the English requires."""
     if not english:
         return None
+    lines = licence_credits(english, units, original=original)
+    if lines:
+        return " ".join(lines)
     s = (en_source or "").lower()
     if s.startswith("sefaria"):
         return "English from the Sefaria library (sefaria.org), shown under Yochai's display licence."
@@ -170,7 +216,8 @@ def set_catalog_for_tests(catalog: Catalog | None) -> None:
 def _su_passage(row: dict[str, Any], budget: list[int]) -> M.Passage:
     """Shape a search hit (a SemanticUnit row) into a Passage."""
     hebrew, cut_h = _clip(row.get("hebrew_text"), budget)
-    english, cut_e = _clip(clean_english(row.get("english_text")), budget)
+    original = clean_english(row.get("english_text"))
+    english, cut_e = _clip(original, budget)
     sim = row.get("similarity")
     return M.Passage(
         reference=_reference(row) or row.get("text_slug") or "",
@@ -178,7 +225,7 @@ def _su_passage(row: dict[str, Any], budget: list[int]) -> M.Passage:
         text_title=row.get("text_title"), author=row.get("text_author") or None,
         category=row.get("genre") or None, era=row.get("era") or None,
         hebrew=hebrew, english=english,
-        translation_source=credit(row.get("en_source"), english),
+        translation_source=credit(row.get("en_source"), english, row.get("credits"), original=original),
         link=link_for(row.get("first_anchor_id")),
         relevance=round(sim, 3) if isinstance(sim, (int, float)) else None,
         truncated=cut_h or cut_e,
@@ -190,18 +237,27 @@ def _tu_passage(row: dict[str, Any], catalog: Catalog, budget: list[int]) -> M.P
     cid = row["canonical_id"]
     info = catalog.by_slug.get(row.get("text_slug") or cid.split("_", 1)[0])
     hebrew, cut_h = _clip(row.get("hebrew_text"), budget)
-    english, cut_e = _clip(clean_english(row.get("english_text")), budget)
+    original = clean_english(row.get("english_text"))
+    english, cut_e = _clip(original, budget)
     return M.Passage(
         reference=label_for_id(cid, catalog), id=cid,
         text_title=info.title if info else None, author=(info.author or None) if info else None,
         category=info.genre if info else None, era=(info.era or None) if info else None,
-        hebrew=hebrew, english=english, translation_source=credit(row.get("en_source"), english),
+        hebrew=hebrew, english=english,
+        translation_source=credit(row.get("en_source"), english, _tu_credit_units(row), original=original),
         link=link_for(cid), truncated=cut_h or cut_e,
     )
 
 
 _TU_RETURN = ("tu.canonical_id AS canonical_id, tu.text_slug AS text_slug, tu.hebrew_text AS hebrew_text, "
-              "tu.english_text AS english_text, tu.en_source AS en_source")
+              "tu.english_text AS english_text, tu.en_source AS en_source, "
+              "tu.en_attribution AS en_attribution, tu.en_license_url AS en_license_url")
+
+
+def _tu_credit_units(row: dict[str, Any]) -> list[dict[str, Any]]:
+    if not row.get("en_attribution"):
+        return []
+    return [{"att": row["en_attribution"], "url": row.get("en_license_url"), "en": row.get("english_text")}]
 
 
 def _natural(cid: str) -> tuple[int, ...]:
@@ -300,7 +356,9 @@ async def _missing_hint(ref: ParsedRef, catalog: Catalog) -> str:
 # Search blends two lanes: meaning (vector) and exact words (full text). The two
 # ranked lists are merged by reciprocal rank, with a small lift for primary
 # sources so that the Talmud page itself outranks a late sermon that quotes it.
-_SU_RETURN = _SU_FIELDS + ", head([(v:TextUnit)-[:IN_UNIT]->(su) | v.en_source]) AS en_source"
+_SU_RETURN = (_SU_FIELDS + ", head([(v:TextUnit)-[:IN_UNIT]->(su) | v.en_source]) AS en_source"
+              ", [(v:TextUnit)-[:IN_UNIT]->(su) WHERE v.en_attribution IS NOT NULL"
+              " | {att: v.en_attribution, url: v.en_license_url, en: left(v.english_text, 400)}][0..20] AS credits")
 _TANAKH_SLUGS = frozenset(_TANAKH)
 
 
@@ -502,7 +560,7 @@ async def _lanes(q: str, slug: str | None) -> tuple[list[dict[str, Any]], list[d
                   AND (coalesce(tu.english_text, '') <> '' OR coalesce(tu.hebrew_text, '') <> '')
                 RETURN tu.canonical_id AS id, tu.text_slug AS slug, score,
                        left(coalesce(tu.english_text, ''), 2400) AS en, left(coalesce(tu.hebrew_text, ''), 2400) AS he,
-                       tu.en_source AS src
+                       tu.en_source AS src, tu.en_attribution AS att, tu.en_license_url AS url
                 ORDER BY score DESC LIMIT 30""", {"index": index, "q": lucene, "slug": slug, "pool": 300 if slug else 40})
         except Busy:
             return []
@@ -563,7 +621,8 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
             OPTIONAL MATCH (tu:TextUnit)-[:IN_UNIT]->(su)
             WITH su, t, tu ORDER BY tu.chapter_index, tu.position_in_chapter
             WITH su, t, collect({id: tu.canonical_id, en: left(coalesce(tu.english_text, ''), 2400),
-                                 he: left(coalesce(tu.hebrew_text, ''), 2400), src: tu.en_source})[0..160] AS units
+                                 he: left(coalesce(tu.hebrew_text, ''), 2400), src: tu.en_source,
+                                 att: tu.en_attribution, url: tu.en_license_url})[0..160] AS units
             RETURN su.su_id AS su_id, su.first_anchor_id AS first_anchor_id, su.daf_label AS daf_label,
                    su.canonical_ref AS canonical_ref, su.section_label AS section_label, su.text_slug AS text_slug,
                    su.era AS era, t.title AS text_title, t.author AS text_author,
@@ -605,12 +664,14 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
                 fallback, sim = r, sims.get(ident)
             if window:
                 hebrew, cut_h = _clip(" ".join(u["he"] for u in window if u.get("he")), budget)
-                english, cut_e = _clip(clean_english(" ".join(u["en"] for u in window if u.get("en"))), budget)
+                original = clean_english(" ".join(u["en"] for u in window if u.get("en")))
+                english, cut_e = _clip(original, budget)
                 anchor, reference, source = window[0]["id"], _window_label(window, catalog), window[0].get("src")
                 quoted.update(u["id"] for u in window)
             else:
                 hebrew, cut_h = _clip(fallback["hebrew_text"], budget)
-                english, cut_e = _clip(clean_english(fallback["english_text"]), budget)
+                original = clean_english(fallback["english_text"])
+                english, cut_e = _clip(original, budget)
                 anchor, reference, source = fallback["first_anchor_id"], _reference(fallback) or title_, None
             fingerprint = (english or hebrew or "")[:160]
             if not fingerprint or fingerprint in prints:      # the same words printed in two editions
@@ -618,7 +679,8 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
             prints.add(fingerprint)
             passages.append(M.Passage(
                 reference=reference, id=anchor, text_title=title_, author=author or None, category=category or None,
-                era=era or None, hebrew=hebrew, english=english, translation_source=credit(source, english),
+                era=era or None, hebrew=hebrew, english=english,
+                translation_source=credit(source, english, window, original=original),
                 link=link_for(anchor), relevance=round(sim, 3) if isinstance(sim, (int, float)) else None,
                 truncated=cut_h or cut_e))
             if budget[0] <= 0:
