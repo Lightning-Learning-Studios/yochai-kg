@@ -31,6 +31,19 @@ Free, read-only access is gated by lightweight API keys so the shared graph stay
 Set `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (reads `yochai_kg_api_keys`) and
 `GATEWAY_REQUIRE_API_KEY=true`. That's all the gateway needs for keys.
 
+## How a key is checked
+The key never goes into a web address. The gateway computes the SHA-256 hash of the key
+and sends only the hash, in a POST body, to the `validate_yochai_kg_api_key` function
+(`migrations/004_api_key_hash.sql`). The function returns the key's row id when the key is
+active. A trigger keeps the `key_hash` column in step with `api_key`, so the issuing code
+needs no change. For existing rows, run `scripts/backfill_key_hash.sql` once after the
+migration and before you deploy the gateway.
+
+The gateway caches each answer in memory for 60 seconds (10 seconds for an unknown key).
+A revoked key can therefore work for up to 60 seconds more. When the key store cannot
+answer, the gateway replies 503, not 401. Gateway log lines name only an HTTP status or an
+error type; they never hold a key, a hash or a request address.
+
 ## Issuance setup
 See the function's `deploy.sh` and the readiverse-haven Slack setup:
 - **DB:** `migrations/001_api_keys.sql` here created `yochai_kg_api_keys` (RLS service-role only).
@@ -51,4 +64,4 @@ they never affect the request. Until 002 is applied, the gateway falls back to u
 `last_used_at`. Static `GATEWAY_API_KEYS` have no row and are not tracked.
 
 Revoke a key by setting its `status` to `revoked` in `yochai_kg_api_keys` (the gateway only accepts
-`active`).
+`active`; allow up to 60 seconds for the cache).
