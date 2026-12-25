@@ -282,3 +282,75 @@ async def test_missing_twin_never_returns_the_wrong_copy(monkeypatch, catalog):
     assert await T._units(catalog.parse(OLD_ID)) == []
     on_keyed(monkeypatch, ("canonical_id: $cid", lambda p: [wrong] if p["cid"] == OLD_ID else []))
     assert not (await tools.lookup_passage(OLD_ID))["found"]
+
+
+def _fixture_unit(params):
+    cid = params["id"]
+    return [{**NEW, "canonical_id": cid, "text_slug": cid.split("_")[0], "english_text": cid}]
+
+
+async def test_talmud_lines_on_one_page_keep_separate_results(monkeypatch, catalog):
+    graph = on_open(monkeypatch, ("canonical_id: $id", _fixture_unit))
+    for line in (1, 2, 1):
+        result = await T.get_passage(f"Gittin 2a:{line}")
+        assert result.segments[0].id == f"bavli-gittin_3_{line}"
+    assert len(graph.seen) == 2
+
+
+@pytest.mark.parametrize("lookup", [T.get_commentaries, T.get_cross_references, T.get_talmud_discussion])
+async def test_related_lookups_cache_by_line(monkeypatch, catalog, lookup):
+    graph = on_open(monkeypatch, ("canonical_id: $id", _fixture_unit))
+    for line in (1, 2, 1):
+        await lookup(f"Gittin 2a:{line}")
+    assert [p["ids"] for _, p in graph.seen if "ids" in p] == [["bavli-gittin_3_1"], ["bavli-gittin_3_2"]]
+
+
+async def test_hirsch_books_with_the_same_title_do_not_share_passages(monkeypatch, catalog):
+    T.set_catalog_for_tests(Catalog([TextInfo(f"hirsch-on-{book}", "Rav Hirsch on Torah", "commentary")
+                                     for book in ("genesis", "numbers")]))
+    on_open(monkeypatch, ("canonical_id: $id", _fixture_unit))
+    for cid in ("hirsch-on-genesis_1_1_1", "hirsch-on-numbers_1_1_1"):
+        assert (await T.get_passage(cid)).segments[0].id == cid
+
+
+async def test_missing_terms_echo_only_the_current_input(monkeypatch, catalog):
+    on_open(monkeypatch)
+    for word in ("1234", "5678", "חכמה", "חָכְמָה"):
+        result = await open_restored.search_terms(word)
+        assert not result.found and result.term == word
+
+
+async def test_hyphenated_discussion_id_reopens(monkeypatch, catalog):
+    sid = "sugya-shevuot-39-44"
+    row = {**SUGYA, "id": sid, "kind": "halakhic", "verses": ["bavli-shevuot_39_2"]}
+    on_open(monkeypatch, ("(s:Sugya {sugya_id: $id})", lambda p: [row] if p["id"] == sid else []))
+    result = await T.get_talmud_discussion(sid)
+    assert result.found and result.discussions[0].id == sid
+
+
+async def test_switch_rechecks_a_cached_missing_passage(monkeypatch, catalog):
+    now = T.time.monotonic()
+    monkeypatch.setattr(T.time, "monotonic", lambda: now)
+    before = on_open(monkeypatch)
+    assert not (await T.get_passage(OLD_ID)).found
+    now += 45
+    assert not (await T.get_passage(OLD_ID)).found
+    assert sum("AS probe" in q for q, _ in before.seen) == 1
+    on_open(monkeypatch, *MOVED)
+    now += 16
+    result = await T.get_passage(OLD_ID)
+    assert result.found and result.segments[0].id == NEW["canonical_id"]
+
+
+async def test_transient_probe_failure_does_not_hide_a_move(monkeypatch, catalog):
+    now = T.time.monotonic()
+    monkeypatch.setattr(T.time, "monotonic", lambda: now)
+
+    def unavailable(params):
+        raise T.Busy("temporarily unavailable")
+
+    on_open(monkeypatch, ("AS probe", unavailable))
+    assert not (await T.get_passage(OLD_ID)).found
+    on_open(monkeypatch, *MOVED)
+    now += 60
+    assert (await T.get_passage(OLD_ID)).found

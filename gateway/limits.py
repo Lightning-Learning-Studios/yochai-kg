@@ -34,7 +34,7 @@ class TTLCache:
 
     def get(self, key: str) -> Any | None:
         item = self._data.get(key)
-        if item is None or item[0] < time.monotonic():
+        if item is None or item[0] <= time.monotonic():
             self._data.pop(key, None)
             self.misses += 1
             return None
@@ -42,8 +42,9 @@ class TTLCache:
         self.hits += 1
         return item[1]
 
-    def put(self, key: str, value: Any) -> None:
-        self._data[key] = (time.monotonic() + self.ttl, value)
+    def put(self, key: str, value: Any, *, expires_by: float | None = None) -> None:
+        expiry = time.monotonic() + self.ttl
+        self._data[key] = (min(expiry, expires_by) if expires_by is not None else expiry, value)
         self._data.move_to_end(key)
         while len(self._data) > self.max_items:
             self._data.popitem(last=False)

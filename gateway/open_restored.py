@@ -115,7 +115,7 @@ async def search_terms(term: str, limit: int | None = None) -> M.TermResult:
                          meaning_here=restored.clip(r.get("definition"), 240)) for r in uses]
         return M.TermResult(found=True, **found, count=len(out), passages=out, close_terms=near, message=_NOTE)
 
-    return await T._cached(f"term|{restored.term_key(word)}|{n}", run)
+    return await T._cached(f"term|{word!r}|{n}", run)
 
 
 def register(tool) -> None:

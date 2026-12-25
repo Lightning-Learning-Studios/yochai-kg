@@ -36,6 +36,9 @@ _db_gate = asyncio.Semaphore(config.OPEN_DB_CONCURRENCY)
 _catalog: Catalog | None = None
 _catalog_loaded = 0.0
 _has_moved: bool | None = None     # does this graph hold passages that moved to a new id?
+_moved_retry_at = 0.0
+_moved_lock = asyncio.Lock()
+_MOVED_RETRY_SECONDS = 60
 _catalog_lock = asyncio.Lock()
 _skills: dict[str, shelf.Skill] | None = None
 
@@ -187,8 +190,15 @@ async def _cached(key: str, make):
     hit = _cache.get(key)
     if hit is not None:
         return hit
+    started = time.monotonic()
     value = await make()
-    _cache.put(key, value)
+    # Even a failed probe must not leave a missing passage cached for 15 minutes.
+    deadline = None
+    if isinstance(value, M.PassageResult) and not value.found:
+        deadline = started + _MOVED_RETRY_SECONDS
+        if _has_moved is False:
+            deadline = min(deadline, _moved_retry_at)
+    _cache.put(key, value, expires_by=deadline)
     return value
 
 
@@ -274,16 +284,23 @@ async def _units(ref: ParsedRef, cap: int = 60) -> list[dict[str, Any]]:
     return await _units_here(ref, cap) or await _moved_units(ref, cap)
 
 
+async def _graph_has_moves() -> bool:
+    """Share one probe across concurrent misses. Retry a negative after a switch."""
+    global _has_moved, _moved_retry_at
+    async with _moved_lock:
+        if _has_moved is None or (not _has_moved and time.monotonic() >= _moved_retry_at):
+            _has_moved = bool(await _read(restored.MOVED_PROBE))
+            _moved_retry_at = time.monotonic() + _MOVED_RETRY_SECONDS
+        return _has_moved
+
+
 async def _moved_units(ref: ParsedRef, cap: int) -> list[dict[str, Any]]:
     """Passages whose old id matches the reference. Some passages were filed under the wrong book.
     They have a new id now, but old links and old answers still name the old one."""
-    global _has_moved
     if ref.kind not in ("id", "comment", "verse", "chapter") or not ref.slug:
         return []
     try:
-        if _has_moved is None:          # without such passages there is no index, so do not scan for them
-            _has_moved = bool(await _read(restored.MOVED_PROBE))
-        if not _has_moved:
+        if not await _graph_has_moves():
             return []
         old = ref.canonical_id or "_".join(
             str(x) for x in (ref.slug, ref.chapter, ref.verse, ref.comment) if x is not None)
@@ -793,7 +810,7 @@ async def get_passage(reference: str) -> M.PassageResult:
             found=True, **base, translation_source=source, segments=segments, link=link, truncated=cut,
             continue_from=continue_from, message=" ".join(n for n in notes if n) or None)
 
-    return await _cached(f"passage|{label}|{ref.kind}", run)
+    return await _cached(f"passage|{ref.slug}|{ref.kind}|{ref.canonical_id or label}", run)
 
 
 def _moved_to(ref: ParsedRef, rows: list[dict[str, Any]], catalog: Catalog) -> str | None:
@@ -884,7 +901,7 @@ async def get_commentaries(reference: str, commentator: str | None = None, limit
                                         message=f"No commentary on {label} is in the library yet.")
         return M.CommentariesResult(found=True, reference=label, count=len(out), commentators=names, commentaries=out)
 
-    return await _cached(f"comm|{label}|{want}|{n}", run)
+    return await _cached(f"comm|{ids!r}|{label}|{want}|{n}", run)
 
 
 # --- 4. get_cross_references ------------------------------------------------------
@@ -934,12 +951,12 @@ async def get_cross_references(reference: str, kinds: list[str] | None = None, l
         return M.CrossReferencesResult(found=True, reference=label, count=len(out), kinds_available=counts,
                                        cross_references=out)
 
-    return await _cached(f"xref|{label}|{','.join(wanted)}|{n}", run)
+    return await _cached(f"xref|{ids!r}|{label}|{wanted!r}|{n}", run)
 
 
 # --- 5. get_talmud_discussion -------------------------------------------------------
 # Discussion ids have several forms: 'sugya_shabbat_152b_001', 'BK_114b_01', 'bavli-gittin::..::siyum'.
-_DISCUSSION_ID = re.compile(r"(?=.*(?:_|::))[\w#:.'\-]{1,200}")
+_DISCUSSION_ID = re.compile(r"(?=sugya-|.*(?:_|::))[\w#:.'\-]{1,200}")
 
 
 async def get_talmud_discussion(reference: str) -> M.TalmudDiscussionResult:
@@ -980,7 +997,7 @@ async def get_talmud_discussion(reference: str) -> M.TalmudDiscussionResult:
                 part_of=s["part_of"], moves=steps, link=link_for(s["at"])))
         return M.TalmudDiscussionResult(found=True, reference=label, count=len(out), discussions=out)
 
-    return await _cached(f"sugya|{label}", run)
+    return await _cached(f"sugya|{ids!r}|{label}", run)
 
 
 # --- 6 to 10. concepts ------------------------------------------------------------
