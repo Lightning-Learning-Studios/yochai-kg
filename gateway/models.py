@@ -106,8 +106,12 @@ class TalmudDiscussion(BaseModel):
     reference: str | None = None
     kind: str | None = None
     driving_question: str | None = None
+    driving_question_hebrew: str | None = Field(None, description="The question in the words of the Talmud.")
+    mishnah_reference: str | None = Field(None, description="The Mishnah that the discussion explains.")
     conclusion: str | None = None
     conclusion_status: str | None = None
+    closing_line: str | None = Field(None, description="The line that closes a chapter, when this is such a line.")
+    part_of: str | None = Field(None, description="Id of the larger discussion that holds this one.")
     moves: list[TalmudMove] = []
     link: str | None = None
 
@@ -304,3 +308,114 @@ class LoadSkillResult(BaseModel):
     instructions: str | None = Field(None, description="The full text of a built-in skill. Unavailable for community entries.")
     message: str | None = None
     suggestions: list[str] = []
+
+
+# --- the detailed study layer ---------------------------------------------------------
+class PassageLink(BaseModel):
+    reference: str
+    id: str
+    link: str | None = None
+
+
+class Argument(BaseModel):
+    summary: str
+    kind: str | None = None
+    rule: str | None = Field(None, description="The rule of interpretation the argument uses, for example 'kal vachomer'.")
+    speaker: str | None = Field(None, description="The named speaker. Absent when the text itself speaks.")
+    premises: list[str] = []
+    conclusion: str | None = None
+    passage: PassageLink | None = None
+
+
+class ArgumentsResult(BaseModel):
+    found: bool
+    reference: str
+    count: int = 0
+    arguments: list[Argument] = []
+    message: str | None = None
+    suggestions: list[str] = []
+
+
+class QuotedSource(BaseModel):
+    reference: str = Field(description="The source that is quoted, as the passage cites it.")
+    quote: str | None = None
+    kind: str | None = None
+    purpose: str | None = Field(None, description="Why the passage quotes it, for example as a proof.")
+    formula: str | None = Field(None, description="The words that introduce the quotation.")
+    source: PassageLink | None = Field(None, description="The quoted passage in the library, where it is known.")
+    quoted_in: PassageLink | None = None
+    probable: bool = Field(False, description="True when the match with the source is probable and not exact.")
+
+
+class QuotedSourcesResult(BaseModel):
+    found: bool
+    reference: str
+    count: int = 0
+    sources: list[QuotedSource] = []
+    message: str | None = None
+    suggestions: list[str] = []
+
+
+class QuotingPassage(PassageLink):
+    text_title: str | None = None
+    kind: str | None = None
+    purpose: str | None = Field(None, description="Why the passage quotes it, for example as a proof.")
+    quote: str | None = None
+    excerpt: str | None = None
+    probable: bool = Field(False, description="True when the match with the source is probable and not exact.")
+
+
+class QuotingPassagesResult(BaseModel):
+    found: bool
+    reference: str
+    total: int = Field(0, description="How many passages quote it, in the 100 texts that quote it most.")
+    count: int = 0
+    passages: list[QuotingPassage] = []
+    message: str | None = None
+    suggestions: list[str] = []
+
+
+class Tension(BaseModel):
+    name: str
+    description: str | None = None
+    kind: str | None = None
+    side_a: str | None = None
+    side_a_holders: list[str] = []
+    side_b: str | None = None
+    side_b_holders: list[str] = []
+    resolution: str | None = None
+    resolution_status: str | None = None
+    passage: PassageLink | None = None
+
+
+class TensionsResult(BaseModel):
+    found: bool
+    reference: str
+    count: int = 0
+    tensions: list[Tension] = []
+    message: str | None = None
+    suggestions: list[str] = []
+
+
+class TermUse(PassageLink):
+    text_title: str | None = None
+    form: str | None = Field(None, description="The term as this passage writes it.")
+    meaning_here: str | None = None
+    excerpt: str | None = None
+
+
+class TermResult(BaseModel):
+    found: bool
+    term: str
+    forms: list[str] = Field(default_factory=list, description="Written forms, most used first.")
+    definition: str | None = None
+    kind: str | None = None
+    field: str | None = Field(None, description="Area of meaning, for example law or prayer.")
+    uses: int | None = Field(None, description="How often the library records the term.")
+    texts: int | None = Field(None, description="How many texts use the term.")
+    discourse_marker: bool | None = Field(None, description="True for a phrase that marks a step in an argument.")
+    abbreviation: bool | None = None
+    count: int = 0
+    passages: list[TermUse] = []
+    close_terms: list[str] = []
+    message: str | None = None

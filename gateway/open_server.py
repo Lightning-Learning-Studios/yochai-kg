@@ -27,7 +27,7 @@ from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 
-from . import config
+from . import config, open_restored
 from . import models as M
 from . import open_tools as T
 from .limits import RateLimiter, Usage, client_label, flush_usage_forever
@@ -269,6 +269,10 @@ async def load_skill(
     """Use this when the user asks to read a built-in Yochai study method. Returns the text of a built-in
     skill with its author and licence. Community instructions are unavailable."""
     return await T.load_skill(name)
+
+
+if config.OPEN_STUDY_TOOLS:
+    open_restored.register(tool)
 
 
 # --- public pages -----------------------------------------------------------------

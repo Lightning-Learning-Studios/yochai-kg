@@ -14,7 +14,7 @@ import re
 import time
 from typing import Any
 
-from . import config, jcalendar, shelf
+from . import config, jcalendar, restored, shelf
 from . import models as M
 from .embeddings import embed_query
 from .limits import TTLCache
@@ -35,6 +35,10 @@ _cache = TTLCache(max_items=config.OPEN_CACHE_ITEMS, ttl_seconds=config.OPEN_CAC
 _db_gate = asyncio.Semaphore(config.OPEN_DB_CONCURRENCY)
 _catalog: Catalog | None = None
 _catalog_loaded = 0.0
+_has_moved: bool | None = None     # does this graph hold passages that moved to a new id?
+_moved_retry_at = 0.0
+_moved_lock = asyncio.Lock()
+_MOVED_RETRY_SECONDS = 60
 _catalog_lock = asyncio.Lock()
 _skills: dict[str, shelf.Skill] | None = None
 
@@ -142,13 +146,16 @@ def credit(en_source: str | None, english: str | None, units: list[dict[str, Any
 _HEBREW_CHARS = re.compile(r"[\u05d0-\u05ea]")
 
 
-def clean_english(text: str | None) -> str | None:
+def clean_english(text: str | None, *, slug: str | None = None) -> str | None:
     """Drop 'English' that is a failed-translation marker or is really Hebrew."""
     if not text:
         return None
     s = text.strip()
     if not s or s.startswith("[[FAILED TO TRANSLATE"):
         return None
+    # Hirsch quotes can outweigh the English, even in a label like "The מנורה".
+    if slug and slug.startswith("hirsch-on-") and re.search(r"\b[A-Za-z]{2,}\b", s):
+        return s
     if len(_HEBREW_CHARS.findall(s)) > 0.5 * len(s):
         return None
     return s
@@ -186,37 +193,47 @@ async def _cached(key: str, make):
     hit = _cache.get(key)
     if hit is not None:
         return hit
+    started = time.monotonic()
     value = await make()
-    _cache.put(key, value)
+    # Even a failed probe must not leave a missing passage cached for 15 minutes.
+    deadline = None
+    if isinstance(value, M.PassageResult) and not value.found:
+        deadline = started + _MOVED_RETRY_SECONDS
+        if _has_moved is False:
+            deadline = min(deadline, _moved_retry_at)
+    _cache.put(key, value, expires_by=deadline)
     return value
 
 
 async def get_catalog() -> Catalog:
     """The list of texts, loaded once and refreshed every few hours."""
-    global _catalog, _catalog_loaded
+    global _catalog, _catalog_loaded, _has_moved
     if _catalog and time.monotonic() - _catalog_loaded < config.OPEN_CATALOG_SECONDS:
         return _catalog
     async with _catalog_lock:
         if _catalog and time.monotonic() - _catalog_loaded < config.OPEN_CATALOG_SECONDS:
             return _catalog
-        rows = await _read("MATCH (t:Text) RETURN t.slug AS slug, t.title AS title, t.genre AS genre, "
+        # A text with the repair_quarantine mark has no passages, because its copy was removed.
+        rows = await _read("MATCH (t:Text) WHERE t.repair_quarantine IS NULL RETURN t.slug AS slug, t.title AS title, t.genre AS genre, "
                            "t.author AS author, t.era AS era")
         _catalog = Catalog([TextInfo(r["slug"], r.get("title") or r["slug"], r.get("genre") or "",
                                      r.get("author") or "", r.get("era") or "") for r in rows if r.get("slug")])
         _catalog_loaded = time.monotonic()
+        _has_moved = None
         return _catalog
 
 
 def set_catalog_for_tests(catalog: Catalog | None) -> None:
-    global _catalog, _catalog_loaded
+    global _catalog, _catalog_loaded, _has_moved
     _catalog, _catalog_loaded = catalog, time.monotonic() if catalog else 0.0
+    _has_moved = None
     _cache.clear()
 
 
 def _su_passage(row: dict[str, Any], budget: list[int]) -> M.Passage:
     """Shape a search hit (a SemanticUnit row) into a Passage."""
     hebrew, cut_h = _clip(row.get("hebrew_text"), budget)
-    original = clean_english(row.get("english_text"))
+    original = clean_english(row.get("english_text"), slug=row.get("text_slug"))
     english, cut_e = _clip(original, budget)
     sim = row.get("similarity")
     return M.Passage(
@@ -237,7 +254,7 @@ def _tu_passage(row: dict[str, Any], catalog: Catalog, budget: list[int]) -> M.P
     cid = row["canonical_id"]
     info = catalog.by_slug.get(row.get("text_slug") or cid.split("_", 1)[0])
     hebrew, cut_h = _clip(row.get("hebrew_text"), budget)
-    original = clean_english(row.get("english_text"))
+    original = clean_english(row.get("english_text"), slug=row.get("text_slug"))
     english, cut_e = _clip(original, budget)
     return M.Passage(
         reference=label_for_id(cid, catalog), id=cid,
@@ -265,23 +282,59 @@ def _natural(cid: str) -> tuple[int, ...]:
 
 
 async def _units(ref: ParsedRef, cap: int = 60) -> list[dict[str, Any]]:
-    """Fetch the TextUnits a parsed reference names, in reading order."""
+    """Fetch the TextUnits a parsed reference names, in reading order. A reference to a place that
+    moved to another book returns the passages at their new place."""
+    return await _units_here(ref, cap) or await _moved_units(ref, cap)
+
+
+async def _graph_has_moves() -> bool:
+    """Share one probe across concurrent misses. Retry a negative after a switch."""
+    global _has_moved, _moved_retry_at
+    async with _moved_lock:
+        if _has_moved is None or (not _has_moved and time.monotonic() >= _moved_retry_at):
+            _has_moved = bool(await _read(restored.MOVED_PROBE))
+            _moved_retry_at = time.monotonic() + _MOVED_RETRY_SECONDS
+        return _has_moved
+
+
+async def _moved_units(ref: ParsedRef, cap: int) -> list[dict[str, Any]]:
+    """Passages whose old id matches the reference. Some passages were filed under the wrong book.
+    They have a new id now, but old links and old answers still name the old one."""
+    if ref.kind not in ("id", "comment", "verse", "chapter") or not ref.slug:
+        return []
+    try:
+        if not await _graph_has_moves():
+            return []
+        old = ref.canonical_id or "_".join(
+            str(x) for x in (ref.slug, ref.chapter, ref.verse, ref.comment) if x is not None)
+        rows = await _read(f"MATCH (tu:TextUnit) WHERE tu.former_canonical_id = $old "
+                           f"OR tu.former_canonical_id STARTS WITH $prefix RETURN {_TU_RETURN} LIMIT 400",
+                           {"old": old, "prefix": f"{old}_"})
+    except Exception as e:  # noqa: BLE001 - an extra step; the caller then reports the place as missing
+        log.warning("lookup of moved passages failed: %s", str(e)[:200])
+        return []
+    return [{**r, "moved": True} for r in sorted(rows, key=lambda r: restored.natural(r["canonical_id"]))[:cap]]
+
+
+async def _units_here(ref: ParsedRef, cap: int) -> list[dict[str, Any]]:
     slug = ref.slug
-    if ref.kind == "id":
-        rows = await _read(f"MATCH (tu:TextUnit {{canonical_id: $id}}) RETURN {_TU_RETURN}", {"id": ref.canonical_id})
-        if rows:
+    if ref.kind in ("id", "comment", "verse"):
+        cid = ref.canonical_id if ref.kind == "id" else f"{slug}_{ref.chapter}_{ref.verse}"
+        if ref.kind == "comment":
+            cid = f"{cid}_{ref.comment}"
+        rows = await _read(f"MATCH (tu:TextUnit {{canonical_id: $id}}) RETURN {_TU_RETURN}, "
+                           "tu.twin_canonical_id AS twin", {"id": cid})
+        if rows and rows[0].get("twin"):
+            # Never fall back to a known wrong citation if the twin is missing.
+            return await _read(f"MATCH (tu:TextUnit {{canonical_id: $id}}) WHERE {restored.well_filed_unit('tu')} "
+                               f"RETURN {_TU_RETURN}", {"id": rows[0]["twin"]})
+        if rows or ref.kind == "comment":
             return rows
-        return await _prefix(slug, f"{ref.canonical_id}_", cap)
-    if ref.kind == "comment":
-        cid = f"{slug}_{ref.chapter}_{ref.verse}_{ref.comment}"
-        return await _read(f"MATCH (tu:TextUnit {{canonical_id: $id}}) RETURN {_TU_RETURN}", {"id": cid})
-    if ref.kind == "verse":
-        cid = f"{slug}_{ref.chapter}_{ref.verse}"
-        rows = await _read(f"MATCH (tu:TextUnit {{canonical_id: $id}}) RETURN {_TU_RETURN}", {"id": cid})
-        return rows or await _prefix(slug, f"{cid}_", cap)   # a commentary holds several notes per verse
+        return await _prefix(slug, f"{cid}_", cap)
     if ref.kind == "range":
         ids = [f"{slug}_{ref.chapter}_{v}" for v in range(ref.verse, (ref.verse_end or ref.verse) + 1)]
-        rows = await _read(f"MATCH (tu:TextUnit) WHERE tu.canonical_id IN $ids RETURN {_TU_RETURN}", {"ids": ids})
+        rows = await _read(f"MATCH (tu:TextUnit) WHERE tu.canonical_id IN $ids "
+                           f"AND {restored.well_filed_unit('tu')} RETURN {_TU_RETURN}", {"ids": ids})
         return sorted(rows, key=lambda r: _natural(r["canonical_id"]))
     if ref.kind in ("chapter", "daf"):
         out: list[dict[str, Any]] = []
@@ -298,6 +351,7 @@ async def _prefix(slug: str | None, prefix: str, cap: int) -> list[dict[str, Any
         return []
     rows = await _read(
         f"MATCH (tu:TextUnit) WHERE tu.canonical_id STARTS WITH $p AND tu.text_slug = $slug "
+        f"AND {restored.well_filed_unit('tu')} "
         f"RETURN {_TU_RETURN} LIMIT 400", {"p": prefix, "slug": slug})
     return sorted(rows, key=lambda r: _natural(r["canonical_id"]))[:cap]
 
@@ -520,17 +574,19 @@ async def _lanes(q: str, slug: str | None) -> tuple[list[dict[str, Any]], list[d
             log.warning("embedding failed, word search only: %s", str(e)[:200])
             return None
         if slug:
-            return await _gated_vector("""
-                MATCH (su:SemanticUnit {text_slug: $slug})
+            return await _gated_vector(f"""
+                MATCH (su:SemanticUnit {{text_slug: $slug}})
                 WHERE su.embedding IS NOT NULL AND coalesce(su.first_anchor_id,'') <> ''
+                  AND {restored.well_filed_group("su")}
                 WITH su, vector.similarity.cosine(su.embedding, $embedding) AS score
                 WHERE score >= $floor
                 RETURN su.su_id AS su_id, su.text_slug AS slug, score
                 ORDER BY score DESC LIMIT 30""", vec, {"slug": slug, "floor": config.OPEN_MIN_SCORE})
-        return await _gated_vector("""
+        return await _gated_vector(f"""
             CALL db.index.vector.queryNodes('semantic_unit_embeddings', 40, $embedding)
             YIELD node AS su, score
             WHERE score >= $floor AND coalesce(su.first_anchor_id,'') <> ''
+              AND {restored.well_filed_group("su")}
             RETURN su.su_id AS su_id, su.text_slug AS slug, score
             ORDER BY score DESC LIMIT 30""", vec, {"floor": config.OPEN_MIN_SCORE})
 
@@ -539,10 +595,11 @@ async def _lanes(q: str, slug: str | None) -> tuple[list[dict[str, Any]], list[d
             return []
         lucene = " ".join(_LUCENE_SPECIAL.sub(r"\\\1", t) for t in terms)
         try:
-            return await _read("""
-                CALL db.index.fulltext.queryNodes('semantic_unit_text_fulltext', $q, {limit: $pool})
+            return await _read(f"""
+                CALL db.index.fulltext.queryNodes('semantic_unit_text_fulltext', $q, {{limit: $pool}})
                 YIELD node AS su, score
                 WHERE coalesce(su.first_anchor_id,'') <> '' AND ($slug IS NULL OR su.text_slug = $slug)
+                  AND {restored.well_filed_group("su")}
                 RETURN su.su_id AS su_id, su.text_slug AS slug, score
                 ORDER BY score DESC LIMIT 20""", {"q": lucene, "slug": slug, "pool": 400 if slug else 25})
         except Busy:
@@ -554,9 +611,9 @@ async def _lanes(q: str, slug: str | None) -> tuple[list[dict[str, Any]], list[d
             return []
         index, lucene = built
         try:
-            rows = await _read("""
-                CALL db.index.fulltext.queryNodes($index, $q, {limit: $pool}) YIELD node AS tu, score
-                WHERE ($slug IS NULL OR tu.text_slug = $slug)
+            rows = await _read(f"""
+                CALL db.index.fulltext.queryNodes($index, $q, {{limit: $pool}}) YIELD node AS tu, score
+                WHERE ($slug IS NULL OR tu.text_slug = $slug) AND {restored.well_filed_unit("tu")}
                   AND (coalesce(tu.english_text, '') <> '' OR coalesce(tu.hebrew_text, '') <> '')
                 RETURN tu.canonical_id AS id, tu.text_slug AS slug, score,
                        left(coalesce(tu.english_text, ''), 2400) AS en, left(coalesce(tu.hebrew_text, ''), 2400) AS he,
@@ -619,6 +676,7 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
             MATCH (su:SemanticUnit) WHERE su.su_id IN $ids
             MATCH (su)-[:BELONGS_TO]->(t:Text)
             OPTIONAL MATCH (tu:TextUnit)-[:IN_UNIT]->(su)
+            WITH su, t, tu WHERE tu.misfiled_book IS NULL
             WITH su, t, tu ORDER BY tu.chapter_index, tu.position_in_chapter
             WITH su, t, collect({id: tu.canonical_id, en: left(coalesce(tu.english_text, ''), 2400),
                                  he: left(coalesce(tu.hebrew_text, ''), 2400), src: tu.en_source,
@@ -654,7 +712,7 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
                 if not r:
                     continue
                 for u in r["units"]:
-                    u["en"] = clean_english(u.get("en")) or ""
+                    u["en"] = clean_english(u.get("en"), slug=r["text_slug"]) or ""
                 window = best_window(r["units"], stems)
                 if any(u["id"] in quoted for u in window):
                     continue
@@ -664,13 +722,14 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
                 fallback, sim = r, sims.get(ident)
             if window:
                 hebrew, cut_h = _clip(" ".join(u["he"] for u in window if u.get("he")), budget)
-                original = clean_english(" ".join(u["en"] for u in window if u.get("en")))
+                window_slug = r["slug"] if kind == "tu" else r["text_slug"]
+                original = clean_english(" ".join(u["en"] for u in window if u.get("en")), slug=window_slug)
                 english, cut_e = _clip(original, budget)
                 anchor, reference, source = window[0]["id"], _window_label(window, catalog), window[0].get("src")
                 quoted.update(u["id"] for u in window)
             else:
                 hebrew, cut_h = _clip(fallback["hebrew_text"], budget)
-                original = clean_english(fallback["english_text"])
+                original = clean_english(fallback["english_text"], slug=fallback["text_slug"])
                 english, cut_e = _clip(original, budget)
                 anchor, reference, source = fallback["first_anchor_id"], _reference(fallback) or title_, None
             fingerprint = (english or hebrew or "")[:160]
@@ -724,13 +783,17 @@ async def get_passage(reference: str) -> M.PassageResult:
         rows = await _units(ref)
         if not rows:
             return M.PassageResult(found=False, **base, message=await _missing_hint(ref, catalog))
+        moved = _moved_to(ref, rows, catalog)
+        if moved:
+            now = catalog.by_slug.get(rows[0]["text_slug"], info)
+            base.update(reference=moved, text_title=now.title, author=now.author or None, category=now.genre)
         budget = [RESPONSE_CHARS]
         segments: list[M.Passage] = []
         continue_from = None
         for row in rows:
             if budget[0] <= 0:
                 continue_from = label_for_id(row["canonical_id"], catalog)
-                if catalog.is_daf_text(info.slug):
+                if catalog.is_daf_text(info.slug) or moved:
                     continue_from = row["canonical_id"]
                 break
             seg = _tu_passage(row, catalog, budget)
@@ -744,13 +807,29 @@ async def get_passage(reference: str) -> M.PassageResult:
             seg.text_title = seg.author = seg.category = seg.era = None   # each line keeps its own link
             if seg.translation_source == source:
                 seg.translation_source = None
+        notes = [f"{label} is now {moved}. It was filed under the wrong book." if moved and now is not info else "",
+                 ("The passage is longer than one response allows. Ask for the reference in "
+                  "'continue_from' to read on, or open the link.") if continue_from else ""]
         return M.PassageResult(
             found=True, **base, translation_source=source, segments=segments, link=link, truncated=cut,
-            continue_from=continue_from,
-            message=("The passage is longer than one response allows. Ask for the reference in "
-                     "'continue_from' to read on, or open the link.") if continue_from else None)
+            continue_from=continue_from, message=" ".join(n for n in notes if n) or None)
 
-    return await _cached(f"passage|{label}|{ref.kind}", run)
+    return await _cached(f"passage|{ref.slug}|{ref.kind}|{ref.canonical_id or label}", run)
+
+
+def _moved_to(ref: ParsedRef, rows: list[dict[str, Any]], catalog: Catalog) -> str | None:
+    """The new citation when the passages have a new id or sit in another book, else None."""
+    first = rows[0]["canonical_id"]
+    if first.split("_", 1)[0] == ref.slug and not rows[0].get("moved"):
+        return None
+    if len(rows) == 1:
+        return _pretty_id(first, catalog)
+    # several passages: name the part of the id they share, for example the chapter
+    shared = first.split("_")
+    for r in rows[1:]:
+        parts = r["canonical_id"].split("_")
+        shared = shared[:next((i for i, (a, b) in enumerate(zip(shared, parts, strict=False)) if a != b), len(shared))]
+    return _pretty_id("_".join(shared) or first, catalog)
 
 
 async def _base_ids(reference: str, cap: int = 12) -> tuple[ParsedRef, Catalog, list[str]]:
@@ -786,6 +865,7 @@ async def get_commentaries(reference: str, commentator: str | None = None, limit
             MATCH (b:TextUnit)-[r:CONNECTS_TO]-(tu:TextUnit)
             WHERE b.canonical_id IN $ids
               AND toLower(coalesce(r.kind, r.link_type, '')) IN ['comments_on', 'commentary']
+              AND {restored.well_filed_unit("tu")}
             WITH DISTINCT tu
             MATCH (tu)-[:BELONGS_TO]->(t:Text) WHERE t.genre = 'commentary'
             RETURN {_TU_RETURN} LIMIT 400
@@ -825,7 +905,7 @@ async def get_commentaries(reference: str, commentator: str | None = None, limit
                                         message=f"No commentary on {label} is in the library yet.")
         return M.CommentariesResult(found=True, reference=label, count=len(out), commentators=names, commentaries=out)
 
-    return await _cached(f"comm|{label}|{want}|{n}", run)
+    return await _cached(f"comm|{ids!r}|{label}|{want}|{n}", run)
 
 
 # --- 4. get_cross_references ------------------------------------------------------
@@ -839,13 +919,13 @@ async def get_cross_references(reference: str, kinds: list[str] | None = None, l
     wanted = sorted({k.strip().lower() for k in (kinds or []) if k and k.strip()})
 
     async def run() -> M.CrossReferencesResult:
-        rows = await _read("""
+        rows = await _read(f"""
             MATCH (b:TextUnit)-[r:CONNECTS_TO]-(tu:TextUnit)
-            WHERE b.canonical_id IN $ids AND NOT tu.canonical_id IN $ids
+            WHERE b.canonical_id IN $ids AND NOT tu.canonical_id IN $ids AND {restored.well_filed_unit("tu")}
               AND NOT toLower(coalesce(r.kind, r.link_type, '')) IN ['comments_on', 'commentary']
             WITH DISTINCT tu, coalesce(r.kind, r.link_type, 'related') AS kind
             RETURN kind, tu.canonical_id AS canonical_id, tu.text_slug AS text_slug,
-                   left(coalesce(tu.english_text, ''), 320) AS english, left(coalesce(tu.hebrew_text, ''), 200) AS hebrew
+                   {restored.excerpt_of('tu')} AS english, left(coalesce(tu.hebrew_text, ''), 200) AS hebrew
             LIMIT 400
             """, {"ids": ids})
         counts: dict[str, int] = {}
@@ -867,7 +947,8 @@ async def get_cross_references(reference: str, kinds: list[str] | None = None, l
         out = [M.CrossReference(
             kind=r["kind"], reference=label_for_id(r["canonical_id"], catalog), id=r["canonical_id"],
             text_title=catalog.by_slug[r["text_slug"]].title if r["text_slug"] in catalog.by_slug else None,
-            excerpt=(clean_english(r["english"]) or r["hebrew"] or None), link=link_for(r["canonical_id"])) for r in picked]
+            excerpt=(clean_english(r["english"], slug=r["text_slug"]) or r["hebrew"] or None),
+            link=link_for(r["canonical_id"])) for r in picked]
         if not out:
             extra = f" Kinds available: {', '.join(sorted(counts))}." if counts else ""
             return M.CrossReferencesResult(found=False, reference=label, kinds_available=counts,
@@ -875,60 +956,53 @@ async def get_cross_references(reference: str, kinds: list[str] | None = None, l
         return M.CrossReferencesResult(found=True, reference=label, count=len(out), kinds_available=counts,
                                        cross_references=out)
 
-    return await _cached(f"xref|{label}|{','.join(wanted)}|{n}", run)
+    return await _cached(f"xref|{ids!r}|{label}|{wanted!r}|{n}", run)
 
 
 # --- 5. get_talmud_discussion -------------------------------------------------------
+# Discussion ids have several forms: 'sugya_shabbat_152b_001', 'BK_114b_01', 'bavli-gittin::..::siyum'.
+_DISCUSSION_ID = re.compile(r"(?=sugya-|.*(?:_|::))[\w#:.'\-]{1,200}")
+
+
 async def get_talmud_discussion(reference: str) -> M.TalmudDiscussionResult:
     ref, catalog, ids = await _base_ids(reference, cap=60)
     raw = (reference or "").strip()
-    if not ids and not raw.lower().startswith("sugya_"):
+    by_id = not ids and bool(_DISCUSSION_ID.fullmatch(raw))
+    if not ids and not by_id:
         message, suggestions = _unresolved(ref, catalog)
         return M.TalmudDiscussionResult(found=False, reference=reference, message=message, suggestions=suggestions)
     label = _ref_label(ref, catalog) if ids else raw
 
     async def run() -> M.TalmudDiscussionResult:
-        if ids:
-            sugyot = await _read("""
-                MATCH (s:Sugya)-[:LOCATED_IN]->(tu:TextUnit) WHERE tu.canonical_id IN $ids
-                WITH s, min(tu.canonical_id) AS at
-                RETURN s.sugya_id AS id, s.canonical_reference AS reference, s.sugya_type AS kind,
-                       s.driving_question AS driving_question, s.maskana AS conclusion,
-                       s.conclusion_status AS conclusion_status, at LIMIT 12
-                """, {"ids": ids})
-            sugyot = sorted(sugyot, key=lambda s: _natural(s["at"]))[:3]
+        if by_id:
+            sugyot = await restored.discussions(_read, sugya_id=raw)
         else:
-            sugyot = await _read("""
-                MATCH (s:Sugya {sugya_id: $id}) OPTIONAL MATCH (s)-[:LOCATED_IN]->(tu:TextUnit)
-                RETURN s.sugya_id AS id, s.canonical_reference AS reference, s.sugya_type AS kind,
-                       s.driving_question AS driving_question, s.maskana AS conclusion,
-                       s.conclusion_status AS conclusion_status, min(tu.canonical_id) AS at LIMIT 1
-                """, {"id": raw})
+            sugyot = await restored.discussions(_read, verses=ids)
+        if not sugyot and by_id:
+            message, suggestions = _unresolved(ref, catalog)
+            return M.TalmudDiscussionResult(found=False, reference=reference, suggestions=suggestions,
+                                            message=f"No discussion has the id '{raw}'. {message}")
         if not sugyot:
             talmud = bool(ref.slug) and catalog.is_daf_text(ref.slug or "")
             return M.TalmudDiscussionResult(
                 found=False, reference=label,
                 message=(f"No mapped discussion starts on {label}. Try the page before it, or read the page with get_passage."
                          if talmud else f"{label} is not a Babylonian Talmud passage. This tool maps Talmud discussions only."))
-        moves = await _read("""
-            MATCH (m:Move)-[:PART_OF]->(s:Sugya) WHERE s.sugya_id IN $ids
-            RETURN s.sugya_id AS sid, m.sequence AS step, m.move_type AS move, m.speaker AS speaker,
-                   m.stratum AS layer, m.marker AS marker, m.marker_translation AS marker_translation,
-                   m.content_summary AS summary ORDER BY m.sequence LIMIT 120
-            """, {"ids": [s["id"] for s in sugyot]})
         out = []
         for s in sugyot:
             steps = [M.TalmudMove(
                 step=m["step"], move=m["move"], speaker=m["speaker"] or None, layer=m["layer"] or None,
                 marker=" = ".join(x for x in (m["marker"], m["marker_translation"]) if x) or None,
-                summary=m["summary"]) for m in moves if m["sid"] == s["id"]][:30]
+                summary=m["summary"]) for m in s["moves"][:30]]
             out.append(M.TalmudDiscussion(
                 id=s["id"], reference=s["reference"], kind=s["kind"], driving_question=s["driving_question"],
-                conclusion=s["conclusion"], conclusion_status=s["conclusion_status"], moves=steps,
-                link=link_for(s.get("at"))))
+                driving_question_hebrew=s["driving_question_hebrew"] or None,
+                mishnah_reference=s["mishnah_reference"] or None, conclusion=s["conclusion"],
+                conclusion_status=s["conclusion_status"], closing_line=s["closing_line"] or None,
+                part_of=s["part_of"], moves=steps, link=link_for(s["at"])))
         return M.TalmudDiscussionResult(found=True, reference=label, count=len(out), discussions=out)
 
-    return await _cached(f"sugya|{label}", run)
+    return await _cached(f"sugya|{ids!r}|{label}", run)
 
 
 # --- 6 to 10. concepts ------------------------------------------------------------
@@ -1078,7 +1152,8 @@ async def get_concept_sources(concept_id: str, limit: int | None = None) -> M.Co
             return M.ConceptSourcesResult(found=False, concept_id=cid, message=_no_concept(cid))
         rows = await _read(f"""
             MATCH (c:CanonicalConcept {{canonical_id: $id}})<-[:INSTANCE_OF]-(m:CorridorModule)-[:COVERS]->(su:SemanticUnit)
-            WHERE coalesce(su.first_anchor_id,'') <> ''
+            WHERE coalesce(su.first_anchor_id,'') <> '' AND {restored.reviewed("m")}
+              AND {restored.well_filed_group("su")}
             MATCH (su)-[:BELONGS_TO]->(t:Text)
             WITH DISTINCT su, t LIMIT $pool
             RETURN {_SU_RETURN}, null AS similarity
@@ -1214,8 +1289,10 @@ async def get_study_path(text: str, start: int | None = None, limit: int | None 
         if not head:
             return M.StudyPathResult(found=False, text=slug, text_title=info.title, link=text_link(slug),
                                      message=f"No study path has been built for {info.title} yet.")
-        rows = await _read("""
-            MATCH (m:CorridorModule {text_slug: $slug}) WHERE m.module_number >= $first
+        # A step that waits for review is left out, so a step number can be missing.
+        rows = await _read(f"""
+            MATCH (m:CorridorModule {{text_slug: $slug}})
+            WHERE m.module_number >= $first AND {restored.reviewed("m")}
             RETURN m.module_number AS step, m.concept_name AS idea, m.description AS summary, m.type AS kind,
                    m.anchor_quote AS quote, m.anchor_quote_hebrew AS quote_hebrew, m.key_entities AS figures
             ORDER BY m.module_number LIMIT $n

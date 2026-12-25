@@ -71,6 +71,11 @@ MCP_TRANSPORT=http PORT=8000 yochai-kg-gateway
 | `get_temporal_neighbors(id)` | Place a concept chronologically |
 | `list_galaxies()` / `browse_constellation(id?)` | Navigate the thematic map |
 | `get_talmudic_structure(reference)` | Sugya + dialectical moves of a Talmud passage |
+| `get_arguments(reference, limit?)` | The arguments a passage makes: premises, conclusion, speaker |
+| `get_quoted_sources(reference, limit?)` | The sources a passage quotes, checked against the cited text |
+| `get_quoting_passages(reference, limit?)` | Passages from other places that quote this passage |
+| `get_tensions(reference, limit?)` | The disagreements in a passage, with both sides where known |
+| `search_terms(term, limit?)` | A Hebrew or Aramaic term: meaning, forms, and where it is used |
 | `get_corridors_for_text(slug)` / `get_corridor(id)` | Walk a built learning sequence |
 | `get_entities_in_passage(su_id, entity_types?)` | See who/what a passage mentions |
 | `search_entities(query, entity_type?, entity_types?)` | Search the 2.5M-node extraction layer |

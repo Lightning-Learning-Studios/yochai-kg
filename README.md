@@ -153,7 +153,7 @@ The gateway is plain MCP over Streamable-HTTP. Wire it into any agent and you ha
 - Load a **skill** from [`/skills`](./skills/README.md) to get repeatable, high-quality output (a dvar torah, a source sheet, a research brief) instead of ad-hoc prompting.
 - Build product on top: study apps, source-sheet generators, research assistants, classroom tools.
 
-What you get: 19 curated tools plus `run_cypher` (20 in all), all read-only, bilingual results with citations and deep links, and a schema you can rely on. Start at [docs/quickstart-mcp.md](./docs/quickstart-mcp.md).
+What you get: 24 curated tools plus `run_cypher` (25 in all), all read-only, bilingual results with citations and deep links, and a schema you can rely on. Start at [docs/quickstart-mcp.md](./docs/quickstart-mcp.md).
 
 ---
 
@@ -173,7 +173,7 @@ Tell your agent *"load the source-sheet skill from yochai-kg and build me a shee
 
 ## The tools
 
-There are **19 curated tools plus `run_cypher` (20 in all)**, all read-only. The curated tools cover every layer — corpus and passages, the Sefaria/citation connection graph (`get_connections`), concepts, the thematic map, Talmudic structure, learning paths, and the extraction layer. **`run_cypher`** lets your agent run its own read-only Cypher and traverse the graph freely against the documented [schema](./docs/schema.md). So you can either use the curated tools or drive the raw graph yourself. See the annotated table in **[docs/quickstart-mcp.md](./docs/quickstart-mcp.md)** and the full coverage map in [docs/schema.md](./docs/schema.md). Every tool returns structured, bilingual results with citations and deep links back to the source.
+There are **24 curated tools plus `run_cypher` (25 in all)**, all read-only. The curated tools cover every layer — corpus and passages, the Sefaria/citation connection graph (`get_connections`), concepts, the thematic map, Talmudic structure, learning paths, the extraction layer, and the study layer (arguments, quoted sources, terms, tensions). **`run_cypher`** lets your agent run its own read-only Cypher and traverse the graph freely against the documented [schema](./docs/schema.md). So you can either use the curated tools or drive the raw graph yourself. See the annotated table in **[docs/quickstart-mcp.md](./docs/quickstart-mcp.md)** and the full coverage map in [docs/schema.md](./docs/schema.md). Every tool returns structured, bilingual results with citations and deep links back to the source.
 
 ## Run your own copy
 
