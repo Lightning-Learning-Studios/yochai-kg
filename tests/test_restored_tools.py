@@ -354,3 +354,46 @@ async def test_transient_probe_failure_does_not_hide_a_move(monkeypatch, catalog
     on_open(monkeypatch, *MOVED)
     now += 60
     assert (await T.get_passage(OLD_ID)).found
+
+
+HIRSCH_SLUG = "hirsch-on-exodus"
+HIRSCH_ID = f"{HIRSCH_SLUG}_25_39_14"
+
+
+@pytest.mark.parametrize("text", ["The מנורה", "חכמה ובינה = גביע = cup.", "אמר רבי עקיבא זה כלל גדול בתורה means this."])
+async def test_hirsch_english_keeps_hebrew_quotes(monkeypatch, catalog, text):
+    row = {"canonical_id": HIRSCH_ID, "text_slug": HIRSCH_SLUG, "english_text": text, "en_source": "yochai-translation"}
+    T.set_catalog_for_tests(Catalog([TextInfo(HIRSCH_SLUG, "Rav Hirsch on Exodus", "commentary")]))
+    on_open(monkeypatch, ("canonical_id: $id", [row]))
+    result = await T.get_passage(HIRSCH_ID)
+    assert result.found and result.segments[0].english == text
+    assert HIRSCH_ID in result.link and result.translation_source
+    assert T._su_passage(row, [5000]).english == text
+    assert open_restored._using({**row, "english": text}, catalog)["excerpt"] == text
+
+
+@pytest.mark.parametrize("text", ["אמר רבי עקיבא", "[[FAILED TO TRANSLATE]] The מנורה", "אברהם יצחק יעקב 123"])
+def test_hirsch_still_rejects_non_translations(text):
+    assert T.clean_english(text, slug=HIRSCH_SLUG) is None
+
+
+def test_hebrew_majority_filter_still_applies_outside_hirsch():
+    assert T.clean_english("The מנורה", slug="shemot") is None
+
+
+@pytest.mark.parametrize("lane", ["phrase", "vector"])
+async def test_hirsch_search_window_keeps_mixed_english(monkeypatch, catalog, lane):
+    text = "The מנורה"
+    unit = {"id": HIRSCH_ID, "slug": HIRSCH_SLUG, "en": text, "he": "", "src": "yochai-translation"}
+    hit = {"su_id": "s", "slug": HIRSCH_SLUG, "score": 1.0}
+
+    async def lanes(q, slug):
+        if lane == "phrase":
+            return [], [], [{**unit, "quote": True, "cover": 1.0}], True
+        return [hit], [], [], True
+
+    monkeypatch.setattr(T, "_lanes", lanes)
+    on_open(monkeypatch, ("su.su_id IN $ids", [{**hit, "units": [unit], "text_slug": HIRSCH_SLUG,
+                                                "text_title": "Hirsch", "text_author": "Hirsch", "era": None}]))
+    result = await T.search_passages("menorah")
+    assert result.count == 1 and result.passages[0].english == text

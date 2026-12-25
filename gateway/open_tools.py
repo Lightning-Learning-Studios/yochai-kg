@@ -146,13 +146,16 @@ def credit(en_source: str | None, english: str | None, units: list[dict[str, Any
 _HEBREW_CHARS = re.compile(r"[\u05d0-\u05ea]")
 
 
-def clean_english(text: str | None) -> str | None:
+def clean_english(text: str | None, *, slug: str | None = None) -> str | None:
     """Drop 'English' that is a failed-translation marker or is really Hebrew."""
     if not text:
         return None
     s = text.strip()
     if not s or s.startswith("[[FAILED TO TRANSLATE"):
         return None
+    # Hirsch quotes can outweigh the English, even in a label like "The מנורה".
+    if slug and slug.startswith("hirsch-on-") and re.search(r"\b[A-Za-z]{2,}\b", s):
+        return s
     if len(_HEBREW_CHARS.findall(s)) > 0.5 * len(s):
         return None
     return s
@@ -230,7 +233,7 @@ def set_catalog_for_tests(catalog: Catalog | None) -> None:
 def _su_passage(row: dict[str, Any], budget: list[int]) -> M.Passage:
     """Shape a search hit (a SemanticUnit row) into a Passage."""
     hebrew, cut_h = _clip(row.get("hebrew_text"), budget)
-    original = clean_english(row.get("english_text"))
+    original = clean_english(row.get("english_text"), slug=row.get("text_slug"))
     english, cut_e = _clip(original, budget)
     sim = row.get("similarity")
     return M.Passage(
@@ -251,7 +254,7 @@ def _tu_passage(row: dict[str, Any], catalog: Catalog, budget: list[int]) -> M.P
     cid = row["canonical_id"]
     info = catalog.by_slug.get(row.get("text_slug") or cid.split("_", 1)[0])
     hebrew, cut_h = _clip(row.get("hebrew_text"), budget)
-    original = clean_english(row.get("english_text"))
+    original = clean_english(row.get("english_text"), slug=row.get("text_slug"))
     english, cut_e = _clip(original, budget)
     return M.Passage(
         reference=label_for_id(cid, catalog), id=cid,
@@ -709,7 +712,7 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
                 if not r:
                     continue
                 for u in r["units"]:
-                    u["en"] = clean_english(u.get("en")) or ""
+                    u["en"] = clean_english(u.get("en"), slug=r["text_slug"]) or ""
                 window = best_window(r["units"], stems)
                 if any(u["id"] in quoted for u in window):
                     continue
@@ -719,13 +722,14 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
                 fallback, sim = r, sims.get(ident)
             if window:
                 hebrew, cut_h = _clip(" ".join(u["he"] for u in window if u.get("he")), budget)
-                original = clean_english(" ".join(u["en"] for u in window if u.get("en")))
+                window_slug = r["slug"] if kind == "tu" else r["text_slug"]
+                original = clean_english(" ".join(u["en"] for u in window if u.get("en")), slug=window_slug)
                 english, cut_e = _clip(original, budget)
                 anchor, reference, source = window[0]["id"], _window_label(window, catalog), window[0].get("src")
                 quoted.update(u["id"] for u in window)
             else:
                 hebrew, cut_h = _clip(fallback["hebrew_text"], budget)
-                original = clean_english(fallback["english_text"])
+                original = clean_english(fallback["english_text"], slug=fallback["text_slug"])
                 english, cut_e = _clip(original, budget)
                 anchor, reference, source = fallback["first_anchor_id"], _reference(fallback) or title_, None
             fingerprint = (english or hebrew or "")[:160]
@@ -943,7 +947,8 @@ async def get_cross_references(reference: str, kinds: list[str] | None = None, l
         out = [M.CrossReference(
             kind=r["kind"], reference=label_for_id(r["canonical_id"], catalog), id=r["canonical_id"],
             text_title=catalog.by_slug[r["text_slug"]].title if r["text_slug"] in catalog.by_slug else None,
-            excerpt=(clean_english(r["english"]) or r["hebrew"] or None), link=link_for(r["canonical_id"])) for r in picked]
+            excerpt=(clean_english(r["english"], slug=r["text_slug"]) or r["hebrew"] or None),
+            link=link_for(r["canonical_id"])) for r in picked]
         if not out:
             extra = f" Kinds available: {', '.join(sorted(counts))}." if counts else ""
             return M.CrossReferencesResult(found=False, reference=label, kinds_available=counts,

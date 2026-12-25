@@ -36,7 +36,7 @@ def _link(cid: str | None, catalog: Catalog) -> M.PassageLink | None:
 def _using(row: dict[str, Any], catalog: Catalog) -> dict[str, Any]:
     """The shared fields of a passage found through a citation or a term."""
     return {**_at(row["canonical_id"], catalog), "text_title": _title(row.get("text_slug"), catalog),
-            "excerpt": T.clean_english(row.get("english")) or row.get("hebrew") or None}
+            "excerpt": T.clean_english(row.get("english"), slug=row.get("text_slug")) or row.get("hebrew") or None}
 
 
 async def _passage_notes(kind: str, reference: str, limit: int | None, result, load, shape):
