@@ -281,6 +281,30 @@ def test_public_skills_feed_matches_the_shelf(client):
     assert client.get("/skills/..%2Fsecret.md").status_code == 404
 
 
+def test_feed_identifies_only_community_skills_from_create(client, tmp_path, monkeypatch):
+    from gateway import shelf
+
+    uid = "0A000000-0000-4000-8000-00000000000A"
+    for name, kind, source, value in [
+        ("published", "community", "yochai-create", uid),
+        ("direct", "community", "github", uid),
+        ("missing", "community", "yochai-create", ""),
+        ("invalid", "community", "yochai-create", "bad-id"),
+        ("builtin", "core", "yochai-create", uid),
+    ]:
+        path = tmp_path / kind / name
+        path.mkdir(parents=True)
+        (path / "SKILL.md").write_text(
+            f'---\nname: {name}\nsource: "{source}"\nsource_method_id: "{value}"\n---\nStudy text.'
+        )
+    skills = shelf.load_all(tuple((kind, tmp_path / kind) for kind in ("community", "core")))
+    monkeypatch.setattr(T, "_shelf", lambda: skills)
+    rows = client.get("/skills.json").json()["skills"]
+    assert len(rows) == 5
+    assert {s["name"]: s["source_method_id"] for s in rows if "source_method_id" in s} == {"published": uid.lower()}
+    assert client.get("/skills/published.md").text == "Study text.\n"
+
+
 def test_health_icon_and_hidden_stats(client):
     assert client.get("/healthz").json()["ok"] is True
     assert client.get("/icon.png").headers["content-type"] == "image/png"
