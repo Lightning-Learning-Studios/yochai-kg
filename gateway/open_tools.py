@@ -257,7 +257,7 @@ def _tu_passage(row: dict[str, Any], catalog: Catalog, budget: list[int]) -> M.P
     original = clean_english(row.get("english_text"), slug=row.get("text_slug"))
     english, cut_e = _clip(original, budget)
     return M.Passage(
-        reference=label_for_id(cid, catalog), id=cid,
+        reference=_pretty_id(cid, catalog), id=cid,
         text_title=info.title if info else None, author=(info.author or None) if info else None,
         category=info.genre if info else None, era=(info.era or None) if info else None,
         hebrew=hebrew, english=english,
@@ -269,6 +269,11 @@ def _tu_passage(row: dict[str, Any], catalog: Catalog, budget: list[int]) -> M.P
 _TU_RETURN = ("tu.canonical_id AS canonical_id, tu.text_slug AS text_slug, tu.hebrew_text AS hebrew_text, "
               "tu.english_text AS english_text, tu.en_source AS en_source, "
               "tu.en_attribution AS en_attribution, tu.en_license_url AS en_license_url")
+
+
+# Ends a query that found second copies. Gives the visible passage of each, with `asked` = the id of the copy.
+_VISIBLE_TWINS = (f"MATCH (tu:TextUnit {{canonical_id: hidden.copy_of}}) WHERE {restored.well_filed_unit('tu')} "
+                  f"RETURN {_TU_RETURN}, hidden.canonical_id AS asked, true AS copy")
 
 
 def _tu_credit_units(row: dict[str, Any]) -> list[dict[str, Any]]:
@@ -323,14 +328,17 @@ async def _units_here(ref: ParsedRef, cap: int) -> list[dict[str, Any]]:
         if ref.kind == "comment":
             cid = f"{cid}_{ref.comment}"
         rows = await _read(f"MATCH (tu:TextUnit {{canonical_id: $id}}) RETURN {_TU_RETURN}, "
-                           "tu.twin_canonical_id AS twin", {"id": cid})
+                           "coalesce(tu.copy_of, tu.twin_canonical_id) AS twin, tu.copy_of IS NOT NULL AS copy", {"id": cid})
+        if rows and rows[0].get("copy") and ref.kind != "id":
+            rows = []           # the number of a copy is not the place of its text, see _prefix
         if rows and rows[0].get("twin"):
             # Never fall back to a known wrong citation if the twin is missing.
-            return await _read(f"MATCH (tu:TextUnit {{canonical_id: $id}}) WHERE {restored.well_filed_unit('tu')} "
-                               f"RETURN {_TU_RETURN}", {"id": rows[0]["twin"]})
+            twins = await _read(f"MATCH (tu:TextUnit {{canonical_id: $id}}) WHERE {restored.well_filed_unit('tu')} "
+                                f"RETURN {_TU_RETURN}", {"id": rows[0]["twin"]})
+            return [{**r, "copy": True} for r in twins] if rows[0].get("copy") else twins
         if rows or ref.kind == "comment":
             return rows
-        return await _prefix(slug, f"{cid}_", cap)
+        return await _prefix(slug, f"{cid}_", cap, copies=ref.kind == "id")
     if ref.kind == "range":
         ids = [f"{slug}_{ref.chapter}_{v}" for v in range(ref.verse, (ref.verse_end or ref.verse) + 1)]
         rows = await _read(f"MATCH (tu:TextUnit) WHERE tu.canonical_id IN $ids "
@@ -346,14 +354,27 @@ async def _units_here(ref: ParsedRef, cap: int) -> list[dict[str, Any]]:
     return []
 
 
-async def _prefix(slug: str | None, prefix: str, cap: int) -> list[dict[str, Any]]:
+async def _prefix(slug: str | None, prefix: str, cap: int, copies: bool = False) -> list[dict[str, Any]]:
     if cap <= 0:
         return []
     rows = await _read(
         f"MATCH (tu:TextUnit) WHERE tu.canonical_id STARTS WITH $p AND tu.text_slug = $slug "
         f"AND {restored.well_filed_unit('tu')} "
         f"RETURN {_TU_RETURN} LIMIT 400", {"p": prefix, "slug": slug})
-    return sorted(rows, key=lambda r: _natural(r["canonical_id"]))[:cap]
+    if not rows and copies:
+        # Only for an address from an old link, and only without a visible passage there. The number of a copy is mostly
+        # 1 page or chapter off, so for a citation that someone typed it would bring in the text of another place.
+        rows = await _read(f"MATCH (hidden:TextUnit) WHERE hidden.canonical_id STARTS WITH $p AND hidden.hidden_book = $slug "
+                           f"{_VISIBLE_TWINS} LIMIT 400", {"p": prefix, "slug": slug})
+    return _in_order(rows)[:cap]
+
+
+def _in_order(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Reading order of the places that were asked for, each passage once."""
+    first: dict[str, dict[str, Any]] = {}
+    for r in sorted(rows, key=lambda r: _natural(r.get("asked") or r["canonical_id"])):
+        first.setdefault(r["canonical_id"], r)
+    return list(first.values())
 
 
 def _ref_label(ref: ParsedRef, catalog: Catalog) -> str:
@@ -526,10 +547,11 @@ def _pretty_id(cid: str, catalog: Catalog) -> str:
     title = info.title if info else parts[0]
     if all(p.isdigit() for p in parts[1:]):
         return label_for_id(cid, catalog)
-    words = [re.sub(r"^\d+-", "", p).replace("-", " ").title() for p in parts[1:] if not p.isdigit()]
+    # "x" stands for a section without a name: 'aruch-hashulchan_even-haezer_x_1_1'.
+    words = [re.sub(r"^\d+-", "", p).replace("-", " ").title() for p in parts[1:] if not p.isdigit() and p != "x"]
     nums = [p for p in parts[1:] if p.isdigit()]
     tail = f" {':'.join(nums)}" if nums else ""
-    return f"{title}, {' '.join(words)}{tail}"
+    return f"{title}{',' if words else ''} {' '.join(words)}".rstrip() + tail
 
 
 def _window_label(window: list[dict[str, Any]], catalog: Catalog) -> str:
@@ -676,7 +698,7 @@ async def search_passages(query: str, text: str | None = None, limit: int | None
             MATCH (su:SemanticUnit) WHERE su.su_id IN $ids
             MATCH (su)-[:BELONGS_TO]->(t:Text)
             OPTIONAL MATCH (tu:TextUnit)-[:IN_UNIT]->(su)
-            WITH su, t, tu WHERE tu.misfiled_book IS NULL
+            WITH su, t, tu WHERE tu.misfiled_book IS NULL AND tu.copy_of IS NULL
             WITH su, t, tu ORDER BY tu.chapter_index, tu.position_in_chapter
             WITH su, t, collect({id: tu.canonical_id, en: left(coalesce(tu.english_text, ''), 2400),
                                  he: left(coalesce(tu.hebrew_text, ''), 2400), src: tu.en_source,
@@ -807,7 +829,9 @@ async def get_passage(reference: str) -> M.PassageResult:
             seg.text_title = seg.author = seg.category = seg.era = None   # each line keeps its own link
             if seg.translation_source == source:
                 seg.translation_source = None
-        notes = [f"{label} is now {moved}. It was filed under the wrong book." if moved and now is not info else "",
+        why = ("The library keeps this passage once, and this is its place." if rows[0].get("copy")
+               else "It was filed under the wrong book.")
+        notes = [f"{label} is now {moved}. {why}" if moved and (now is not info or rows[0].get("copy")) else "",
                  ("The passage is longer than one response allows. Ask for the reference in "
                   "'continue_from' to read on, or open the link.") if continue_from else ""]
         return M.PassageResult(
@@ -820,7 +844,7 @@ async def get_passage(reference: str) -> M.PassageResult:
 def _moved_to(ref: ParsedRef, rows: list[dict[str, Any]], catalog: Catalog) -> str | None:
     """The new citation when the passages have a new id or sit in another book, else None."""
     first = rows[0]["canonical_id"]
-    if first.split("_", 1)[0] == ref.slug and not rows[0].get("moved"):
+    if first.split("_", 1)[0] == ref.slug and not rows[0].get("moved") and not rows[0].get("copy"):
         return None
     if len(rows) == 1:
         return _pretty_id(first, catalog)

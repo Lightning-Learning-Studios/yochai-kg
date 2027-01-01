@@ -36,13 +36,13 @@ def reviewed(var: str) -> str:
 
 
 def well_filed_unit(var: str) -> str:
-    """Skip passages printed under the wrong book. Each one names its twin in the right book."""
-    return f"{var}.misfiled_book IS NULL"
+    """Skip passages printed under the wrong book, and second copies of a passage. Each one names its twin."""
+    return f"{var}.misfiled_book IS NULL AND {var}.copy_of IS NULL"
 
 
 def well_filed_group(var: str) -> str:
-    """Skip groups that hold only passages printed under the wrong book."""
-    return f"coalesce({var}.misfiled_only, false) = false"
+    """Skip groups that hold only passages printed under the wrong book, and second copies of a group."""
+    return f"coalesce({var}.misfiled_only, false) = false AND {var}.copy_of IS NULL"
 
 
 def excerpt_of(var: str) -> str:
@@ -169,7 +169,7 @@ QUOTING_PASSAGES = f"""
 MATCH (b:TextUnit)<-[:CITES]-(c:Citation)
 WHERE b.canonical_id IN $ids AND c.attribution_tier IN $tiers
 MATCH (tu:TextUnit)-[h:HAS_CITATION]->(c)
-WHERE coalesce(h.primary, true) AND NOT tu.canonical_id IN $ids
+WHERE coalesce(h.primary, true) AND NOT tu.canonical_id IN $ids AND {well_filed_unit('tu')}
 WITH tu, collect(c)[0] AS cite ORDER BY tu.canonical_id
 WITH tu.text_slug AS text_slug, count(*) AS total, collect({{unit: tu, cite: cite}})[0..3] AS top
 ORDER BY total DESC, text_slug LIMIT $texts
@@ -215,7 +215,7 @@ ORDER BY CASE WHEN term_key = $key THEN 0 ELSE 1 END, coalesce(uses, 0) DESC, te
 """
 TERM_USES = f"""
 MATCH (t:Term {{key: $key}})<-[u:USES_TERM]-(tu:TextUnit)
-WHERE coalesce(u.primary, true)
+WHERE coalesce(u.primary, true) AND {well_filed_unit('tu')}
 WITH tu, u LIMIT $scan
 WITH tu, collect(u)[0] AS usage_record ORDER BY tu.canonical_id
 WITH tu.text_slug AS text_slug, count(*) AS total, collect({{unit: tu, usage_record: usage_record}})[0..3] AS top

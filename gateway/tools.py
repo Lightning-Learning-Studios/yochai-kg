@@ -135,19 +135,35 @@ async def search_corpus(query: str, text_filter: str | None = None, limit: int |
 
 
 async def _unit_ids(reference: str, cap: int = restored.MAX_VERSES) -> list[str]:
-    """TextUnit ids for a passage id, an id the passage had before it moved, or a semantic unit id."""
+    """TextUnit ids for a passage id, an id the passage had before it moved, or a semantic unit id.
+
+    The id of a second copy gives the visible passage."""
     ref = reference.strip().replace(" ", "_").replace(":", "_")
     for cid in dict.fromkeys((ref, ref.lower())):
         rows = await read("MATCH (tu:TextUnit {canonical_id: $cid}) RETURN tu.canonical_id AS id, "
-                          "tu.twin_canonical_id AS twin", {"cid": cid})
+                          "coalesce(tu.copy_of, tu.twin_canonical_id) AS twin", {"cid": cid})
         if rows:
             return [rows[0].get("twin") or rows[0]["id"]]
-    rows = await read("MATCH (su:SemanticUnit {su_id: $su})<-[:IN_UNIT]-(tu:TextUnit) "
-                      "RETURN tu.canonical_id AS id LIMIT 400", {"su": reference.strip()})
+    rows = await read(f"{_VISIBLE_GROUPS} MATCH (su)<-[:IN_UNIT]-(tu:TextUnit) "
+                      f"WHERE {restored.well_filed_unit('tu')} "
+                      "RETURN DISTINCT tu.canonical_id AS id LIMIT 400", {"su": reference.strip()})
     if not rows:
-        rows = await read("MATCH (tu:TextUnit {former_canonical_id: $cid}) RETURN tu.canonical_id AS id LIMIT 400",
-                          {"cid": ref.lower()})
+        rows = await read("MATCH (tu:TextUnit {former_canonical_id: $cid}) "
+                          "RETURN tu.canonical_id AS id LIMIT 400", {"cid": ref.lower()})
     return sorted((r["id"] for r in rows), key=restored.natural)[:cap]
+
+
+# The group with this id. For a second copy: the visible groups that hold its passages.
+_VISIBLE_GROUPS = ("MATCH (asked:SemanticUnit {su_id: $su}) "
+                   "UNWIND CASE WHEN asked.copy_of IS NULL THEN [asked.su_id] ELSE [] + asked.copy_of END AS shown_id "
+                   "MATCH (su:SemanticUnit {su_id: shown_id})")
+
+
+async def _visible_id(reference: str) -> str:
+    """The id of the visible passage for the id of a second copy. Any other reference stays as it is, in lower case."""
+    ref = reference.strip().lower()
+    rows = await read("MATCH (tu:TextUnit {canonical_id: $cid}) RETURN tu.copy_of AS twin", {"cid": ref})
+    return (rows[0].get("twin") if rows else None) or ref
 
 
 async def lookup_passage(reference: str) -> dict[str, Any]:
@@ -158,11 +174,12 @@ async def lookup_passage(reference: str) -> dict[str, Any]:
     canonical_id = ref.replace(" ", "_").replace(":", "_").lower()
     fields = """
     OPTIONAL MATCH (tu)-[:IN_UNIT]->(su:SemanticUnit)
-    MATCH (tu)-[:BELONGS_TO]->(t:Text)
+    OPTIONAL MATCH (tu)-[:BELONGS_TO]->(t:Text)
+    WITH tu, su, t WHERE t IS NOT NULL OR tu.copy_of IS NOT NULL
     RETURN tu.canonical_id AS canonical_id, tu.english_text AS english_text,
            tu.hebrew_text AS hebrew_text, tu.text_slug AS text_slug,
            t.title AS text_title, t.author AS text_author,
-           su.su_id AS su_id, su.canonical_ref AS canonical_ref, tu.twin_canonical_id AS twin,
+           su.su_id AS su_id, su.canonical_ref AS canonical_ref, coalesce(tu.copy_of, tu.twin_canonical_id) AS twin,
            tu.en_attribution AS en_attribution, tu.en_license_url AS en_license_url
     ORDER BY canonical_id, su_id LIMIT 1
     """
@@ -301,7 +318,7 @@ async def get_commentaries_on(reference: str, limit: int | None = None) -> dict[
     """Commentary passages on a base text. Pass a base text slug (e.g.
     'bavli-berakhot') or a canonical id (e.g. 'bavli-berakhot_5_1')."""
     n = config.clamp_limit(limit)
-    ref = reference.strip().lower()
+    ref = await _visible_id(reference)
     cypher = f"""
     MATCH (comm:TextUnit)-[r:CONNECTS_TO {{kind:'comments_on'}}]->(b:TextUnit)
     WHERE (toLower(r.base_text_slug) = $ref OR toLower(b.canonical_id) = $ref OR toLower(b.text_slug) = $ref
@@ -329,12 +346,13 @@ async def get_entities_in_passage(
     entity_types defaults to ORDINARY_ENTITY_TYPES; pass other types to opt in."""
     n = config.clamp_limit(limit)
     rows = await read(
-        "MATCH (su:SemanticUnit {su_id:$id})<-[m:MENTIONED_IN]-(e:Entity) "
+        f"{_VISIBLE_GROUPS} MATCH (su)<-[m:MENTIONED_IN]-(e:Entity) "
         f"WHERE {_entity_filter('e')} "
+        "WITH e, {importance: max(m.importance)} AS m "
         "RETURN e.entity_type AS type, e.name AS name, e.name_hebrew AS name_hebrew, "
         "e.description AS description, m.importance AS importance "
         "ORDER BY coalesce(m.importance, 0) DESC, e.entity_id LIMIT $n",
-        {"id": su_id, "n": n, **_entity_params(entity_types)})
+        {"su": su_id, "n": n, **_entity_params(entity_types)})
     return {"su_id": su_id, "count": len(rows), "entities": rows}
 
 
@@ -599,7 +617,7 @@ async def get_connections(reference: str, kinds: list[str] | None = None, limit:
     'mesorat hashas', 'ein mishpat', quotation, reference, … Pass a canonical id
     ('bavli-berakhot_5_1') or a text slug; optionally filter by kinds."""
     n = config.clamp_limit(limit)
-    ref = reference.strip().lower()
+    ref = await _visible_id(reference)
     cypher = f"""
     MATCH (a:TextUnit)-[r:CONNECTS_TO]-(b:TextUnit)
     WHERE (toLower(a.canonical_id) = $ref OR toLower(a.text_slug) = $ref OR a.former_canonical_id = $ref)
