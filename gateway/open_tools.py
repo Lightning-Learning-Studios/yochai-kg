@@ -357,16 +357,33 @@ async def _units_here(ref: ParsedRef, cap: int) -> list[dict[str, Any]]:
 async def _prefix(slug: str | None, prefix: str, cap: int, copies: bool = False) -> list[dict[str, Any]]:
     if cap <= 0:
         return []
+    parts = _part_prefixes(slug or "", prefix)
+    also = "".join(f" OR tu.canonical_id STARTS WITH $p{i}" for i in range(len(parts)))
     rows = await _read(
-        f"MATCH (tu:TextUnit) WHERE tu.canonical_id STARTS WITH $p AND tu.text_slug = $slug "
+        f"MATCH (tu:TextUnit) WHERE (tu.canonical_id STARTS WITH $p{also}) AND tu.text_slug = $slug "
         f"AND {restored.well_filed_unit('tu')} "
-        f"RETURN {_TU_RETURN} LIMIT 400", {"p": prefix, "slug": slug})
+        f"RETURN {_TU_RETURN} LIMIT 400", {"p": prefix, "slug": slug, **{f"p{i}": p for i, p in enumerate(parts)}})
     if not rows and copies:
         # Only for an address from an old link, and only without a visible passage there. The number of a copy is mostly
         # 1 page or chapter off, so for a citation that someone typed it would bring in the text of another place.
         rows = await _read(f"MATCH (hidden:TextUnit) WHERE hidden.canonical_id STARTS WITH $p AND hidden.hidden_book = $slug "
                            f"{_VISIBLE_TWINS} LIMIT 400", {"p": prefix, "slug": slug})
     return _in_order(rows)[:cap]
+
+
+_VOLUMES = {"bereishit": "genesis", "shemot": "exodus", "vayikra": "leviticus", "bamidbar": "numbers",
+            "devarim": "deuteronomy"}
+
+
+def _part_prefixes(slug: str, prefix: str) -> list[str]:
+    """Other beginnings of the ids at a place in a commentary on 1 book of the Torah. Some of these volumes repeat the
+    book in their ids: 'torah-temimah-on-genesis_genesis_1_1_1', 'abarbanel-on-genesis_genesis_x_1_1_1'."""
+    volume = slug.rpartition("-on-")[2] if "-on-" in slug else ""
+    part = _VOLUMES.get(volume, volume)
+    rest = prefix[len(slug) + 1:]
+    if part not in _VOLUMES.values() or not rest[:1].isdigit():
+        return []
+    return [f"{slug}_{part}_{rest}", f"{slug}_{part}_x_{rest}"]
 
 
 def _in_order(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
