@@ -90,6 +90,7 @@ on it to count each item once.
 | `former_canonical_id` | `TextUnit` | The id the passage had before it moved to the right book. Old links use it |
 | `misfiled_book`, `twin_canonical_id` | `TextUnit` | Printed under the wrong book. Use the twin |
 | `misfiled_only` | `SemanticUnit` | Skip the group. It holds only passages printed under the wrong book |
+| `copy_of`, `hidden_book` | `TextUnit`, `SemanticUnit` | Skip it. It is a second copy. `copy_of` is the id of the visible passage, or the list of visible groups. Its `text_slug` begins with `hidden-copy-of:`, and it has no `BELONGS_TO` link |
 | `en_attribution`, `en_license_url` | `TextUnit` | Show this credit line with the English |
 
 Tension entities can carry both sides of a disagreement: `side_a`, `side_a_holders`, `side_b`,

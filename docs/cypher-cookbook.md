@@ -30,6 +30,7 @@ MATCH (tu:TextUnit) WHERE toLower(tu.canonical_id) = 'bavli-berakhot_5_1'
 MATCH (tu)-[:BELONGS_TO]->(t:Text)
 RETURN tu.hebrew_text AS hebrew, tu.english_text AS english, t.title AS title
 ```
+No row can mean that the id belongs to a second copy. Then `tu.copy_of` names the visible passage.
 
 ### Concept neighborhood (typed relations)
 ```cypher
